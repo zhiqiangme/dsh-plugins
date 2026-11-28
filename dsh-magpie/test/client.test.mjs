@@ -443,45 +443,77 @@ test('模型上下文上限支持预设档位与自定义输入，即时保存�
 
   client.tab('开关');
   const pick = (label) => choose(client.render(), '模型上下文上限', label);
+  const customInput = () => control(client.render(), '自定义上下文上限');
   assert.equal(pick('500K').props['aria-checked'], true);
-  assert.equal(control(client.render(), '自定义上下文上限'), undefined);
+  assert.equal(customInput(), undefined);
 
-  // 点击自定义展开输入框但不发请求；点回当前已保存的 500K 关闭输入框也不发请求。
+  // 点击自定义直接在分段框内输入（单位 K），不再渲染下方独立输入行与应用按钮；点回当前 500K 取消不发请求。
   pick('自定义').props.onClick();
-  assert.equal(pick('自定义').props['aria-checked'], true);
-  assert.equal(control(client.render(), '自定义上下文上限').props.value, '500000');
-  assert.equal(button(client.render(), '应用').props.disabled, true, '与当前值相同时不重复提交');
+  assert.equal(pick('自定义'), undefined, '自定义按钮原地切换为输入框');
+  assert.equal(button(client.render(), '应用'), undefined, '不再渲染下方应用按钮');
+  assert.equal(nodes(client.render(), (n) => n.props.className === 'context-limit-custom').length, 0);
+  const customBox = nodes(control(client.render(), '模型上下文上限'), (n) => n.props.className?.includes('seg-custom'))[0];
+  assert.ok(customBox, '自定义输入框位于分段控件内');
+  assert.equal(nodes(customBox, (n) => n.props.className === 'seg-unit')[0].children[0], 'K');
+  assert.equal(customInput().props.value, '');
+  assert.equal(customInput().props.placeholder, '500');
+  assert.equal(customInput().props.autoFocus, true);
   pick('500K').props.onClick();
   assert.equal(calls.length, 0);
-  assert.equal(control(client.render(), '自定义上下文上限'), undefined);
+  assert.equal(customInput(), undefined);
 
-  // 输入非法值禁用应用按钮并提示错误；输入 350K 即时保存并同步。
+  // 输入非法值标记无效且按回车不提交，失焦自动恢复原预设；输入 350（单位 K）按回车即时保存并同步。
   pick('自定义').props.onClick();
-  control(client.render(), '自定义上下文上限').props.onChange({ target: { value: '0' } });
-  assert.equal(button(client.render(), '应用').props.disabled, true);
-  assert.match(JSON.stringify(client.render()), /请输入大于 0 的整数/);
-  control(client.render(), '自定义上下文上限').props.onChange({ target: { value: '350K' } });
-  assert.equal(button(client.render(), '应用').props.disabled, false);
-  await button(client.render(), '应用').props.onClick();
+  customInput().props.onChange({ target: { value: '0' } });
+  assert.equal(customInput().props['aria-invalid'], true);
+  await customInput().props.onKeyDown({ key: 'Enter', preventDefault() {} });
+  assert.equal(calls.length, 0);
+  await customInput().props.onBlur({});
+  assert.equal(calls.length, 0);
+  assert.equal(customInput(), undefined, '失焦时非法输入恢复到已保存预设');
+
+  pick('自定义').props.onClick();
+  customInput().props.onChange({ target: { value: '350' } });
+  await customInput().props.onKeyDown({ key: 'Enter', preventDefault() {} });
   assert.deepEqual(calls[0], { action: 'patch', patch: { contextWindowLimit: 350000 }, revision: 'revision-one' });
-  assert.equal(pick('自定义').props['aria-checked'], true);
-  assert.equal(control(client.render(), '自定义上下文上限').props.value, '350000');
+  assert.equal(customInput().props.value, '350');
+  assert.equal(customInput().props.autoFocus, false);
   assert.equal(client.states[0].config.models[0].name, '未保存草稿', '即时修改上下文上限保留模型草稿');
   assert.equal(client.states[1], true);
 
+  // 修改为 400 后失焦同样即时保存；按 Escape 取消编辑恢复已保存值。
+  customInput().props.onChange({ target: { value: '400' } });
+  await customInput().props.onBlur({});
+  assert.deepEqual(calls[1], { action: 'patch', patch: { contextWindowLimit: 400000 }, revision: 'revision-2' });
+  assert.equal(customInput().props.value, '400');
+
+  customInput().props.onChange({ target: { value: '300' } });
+  let blurred = false;
+  customInput().props.onKeyDown({ key: 'Escape', preventDefault() {}, currentTarget: { blur() { blurred = true; } } });
+  assert.equal(blurred, true);
+  assert.equal(customInput().props.value, '400');
+  assert.equal(calls.length, 2);
+
+  // 焦点直接切到同一分段控件的预设按钮时，blur 不先提交草稿。
+  customInput().props.onChange({ target: { value: '320' } });
+  const fakeButton = {};
+  await customInput().props.onBlur({ relatedTarget: fakeButton, currentTarget: { closest: () => ({ contains: (target) => target === fakeButton }) } });
+  assert.equal(calls.length, 2);
+
   client.tab('模型');
   assert.deepEqual(contextBadges(), [
-    ['350K', '生效上限 350000（原始 1000000）'],
+    ['400K', '生效上限 400000（原始 1000000）'],
     ['200K', '200000'],
     null,
   ]);
 
-  // 切到不限制后自动恢复原始 1M 徽标。
+  // 切到不限制后自动恢复原始 1M 徽标与自定义按钮。
   client.tab('开关');
   await pick('不限制').props.onClick();
-  assert.deepEqual(calls[1], { action: 'patch', patch: { contextWindowLimit: 0 }, revision: 'revision-2' });
+  assert.deepEqual(calls[2], { action: 'patch', patch: { contextWindowLimit: 0 }, revision: 'revision-3' });
   assert.equal(pick('不限制').props['aria-checked'], true);
-  assert.equal(control(client.render(), '自定义上下文上限'), undefined);
+  assert.equal(customInput(), undefined);
+  assert.ok(pick('自定义'));
   client.tab('模型');
   assert.deepEqual(contextBadges(), [
     ['1M', '1000000'],

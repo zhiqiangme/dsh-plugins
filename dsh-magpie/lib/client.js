@@ -19,8 +19,8 @@ window.__ModuleLoader__.load({
       autoRoute: '自动路由（同款模型合并）', autoRouteHint: '同款模型合并为 Auto 条目。优先分配其它运行中对话占用较少的渠道，同占用时按积分最近到期及失败顺序选择，每小时刷新到期优先级。一般失败后移，余额不足当天停用，可在「渠道」页恢复；主动取消不调整。北京时间每日 04:00 恢复停用。60 秒无有效输出会切换可重试出口。开关立即保存并同步。',
       contextWindowLimit: '模型上下文上限', contextWindowLimitHint: '统一封顶模型的最大上下文窗口，并同步到 DSH 模型目录；小于上限或未知的模型保持原值（保留原始值，调高或取消后自动恢复）。改完立即保存并同步。',
       contextLimitUnlimited: '不限制', contextLimit200K: '200K', contextLimit500K: '500K', contextLimit1M: '1M', contextLimitCustom: '自定义',
-      contextLimitCustomInput: '自定义上下文上限', contextLimitCustomPlaceholder: '如 300000 或 300K', contextLimitApply: '应用',
-      contextLimitInvalid: '请输入大于 0 的整数（如 300000 或 300K）', contextCappedTitle: '生效上限 {effective}（原始 {original}）',
+      contextLimitCustomInput: '自定义上下文上限', contextLimitCustomHint: '输入数值（单位 K），按回车或失焦保存',
+      contextLimitInvalid: '请输入大于 0 的数值（单位 K，如 400）', contextCappedTitle: '生效上限 {effective}（原始 {original}）',
       hideSmallContext: '屏蔽小上下文模型', hideSmallContextHint: '只影响本卡片列表显示，不改勾选、同步与自动路由；上下文未知的模型不屏蔽。选项即时保存。',
       contextFilterOff: '不屏蔽', contextFilter200K: '低于 200K', contextFilter500K: '低于 500K',
       hideNonVision: '屏蔽不支持图片的模型', hideNonVisionHint: '只显示支持图片输入的模型，可与上下文屏蔽叠加；只影响本卡片列表显示，不改勾选、同步与自动路由。开关即时保存。',
@@ -130,8 +130,8 @@ window.__ModuleLoader__.load({
       autoRoute: 'Auto route (merge identical models)', autoRouteHint: 'Merges identical models into Auto entries. Prefer channels used by fewer other running conversations, then credit expiry and failure order. Refresh expiry priority hourly. General failures move a channel back; insufficient balance pauses it until 04:00 Beijing time or manual recovery in Channels. Client cancellation does not change routing. Retryable failures or 60 seconds without initial output try another route. Saves and syncs immediately.',
       contextWindowLimit: 'Model context limit', contextWindowLimitHint: 'Caps model context windows and syncs the same limit to the DSH model catalog. Smaller or unknown values stay unchanged, and originals are preserved if raised or disabled. Saves and syncs immediately.',
       contextLimitUnlimited: 'Unlimited', contextLimit200K: '200K', contextLimit500K: '500K', contextLimit1M: '1M', contextLimitCustom: 'Custom',
-      contextLimitCustomInput: 'Custom context limit', contextLimitCustomPlaceholder: 'e.g. 300000 or 300K', contextLimitApply: 'Apply',
-      contextLimitInvalid: 'Enter a positive integer (e.g. 300000 or 300K)', contextCappedTitle: 'Effective cap {effective} (original {original})',
+      contextLimitCustomInput: 'Custom context limit', contextLimitCustomHint: 'Enter a number in K; press Enter or blur to save',
+      contextLimitInvalid: 'Enter a number greater than 0 (in K, e.g. 400)', contextCappedTitle: 'Effective cap {effective} (original {original})',
       hideSmallContext: 'Hide small-context models', hideSmallContextHint: 'Only affects this card’s list; selections, sync and auto routing are unchanged. Models with unknown context stay visible. Saves immediately.',
       contextFilterOff: 'Show all', contextFilter200K: 'Under 200K', contextFilter500K: 'Under 500K',
       hideNonVision: 'Hide models without image input', hideNonVisionHint: 'Shows only models with image input and combines with the context filter. Only affects this card’s list; selections, sync and auto routing are unchanged. Saves immediately.',
@@ -352,6 +352,16 @@ window.__ModuleLoader__.load({
       .dsm-mp .segmented{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--mp-fill)}
       .dsm-mp .segmented button{border:0;border-radius:6px;padding:3px 10px;color:var(--mp-muted)}.dsm-mp .segmented button:hover:not(:disabled){background:transparent;color:var(--mp-fg)}
       .dsm-mp .segmented button.active{background:var(--mp-raised);color:var(--mp-fg);box-shadow:0 1px 2px #0000001f}.dsm-mp .segmented button.active:hover:not(:disabled){background:var(--mp-raised)}
+      .dsm-mp .segmented .seg-custom{position:relative;display:inline-flex;align-items:center;gap:2px;border-radius:6px;padding:3px 8px;color:var(--mp-fg);line-height:20px;cursor:text}
+      .dsm-mp .segmented .seg-custom.active{background:var(--mp-raised);box-shadow:0 1px 2px #0000001f}
+      .dsm-mp .segmented .seg-custom.invalid{box-shadow:inset 0 0 0 1px var(--mp-error)}
+      .dsm-mp .segmented .seg-custom:focus-within{outline:2px solid var(--mp-accent);outline-offset:1px}
+      .dsm-mp .segmented .seg-custom.invalid:focus-within{outline-color:var(--mp-error)}
+      .dsm-mp .segmented .seg-custom input{width:42px;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;line-height:20px;text-align:right;font-variant-numeric:tabular-nums}
+      .dsm-mp .segmented .seg-custom input:focus-visible{outline:none}
+      .dsm-mp .segmented .seg-custom input:disabled{color:var(--mp-dimmed);cursor:default}
+      .dsm-mp .segmented .seg-custom:has(input:disabled){color:var(--mp-dimmed);cursor:default}
+      .dsm-mp .segmented .seg-custom .seg-unit{color:var(--mp-muted);user-select:none}
       .dsm-mp .head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 20px 14px}
       .dsm-mp .title{display:flex;align-items:center;gap:8px}.dsm-mp .title svg{color:var(--mp-accent)}.dsm-mp h3{font-size:16px;font-weight:600}
       .dsm-mp .head-desc{margin-top:4px;color:var(--mp-muted);font-size:12px}
@@ -371,9 +381,6 @@ window.__ModuleLoader__.load({
       .dsm-mp .panel{padding:16px 20px 20px;min-width:0}
       .dsm-mp .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--mp-border-soft)}
       .dsm-mp .row:last-child{border-bottom:0}.dsm-mp label.row{cursor:pointer}
-      .dsm-mp .row.has-sub{border-bottom:0;padding-bottom:8px}
-      .dsm-mp .context-limit-custom{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 0 12px;border-bottom:1px solid var(--mp-border-soft)}
-      .dsm-mp .context-limit-custom input{width:180px;max-width:100%}
       .dsm-mp .row-text{display:flex;flex-direction:column;gap:2px;min-width:0}.dsm-mp .row-title{font-weight:500}.dsm-mp .row-hint{color:var(--mp-muted);font-size:12px}.dsm-mp .row-control{flex:none}
       .dsm-mp .search-results{margin-top:16px;overflow-wrap:anywhere}.dsm-mp .search-results h4{font-weight:600}
       .dsm-mp .search-results ol{padding-inline-start:24px;margin:8px 0 0;list-style:decimal}.dsm-mp .search-results li{padding:8px 0}
@@ -478,8 +485,9 @@ window.__ModuleLoader__.load({
         .dsm-mp .tabs button.tab[aria-selected=true]{anchor-name:--dsm-mp-tab}.dsm-mp .tabs button.tab[aria-selected=true]::after{content:none}
         .dsm-mp .segmented{position:relative;anchor-scope:--dsm-mp-seg}
         .dsm-mp .segmented::before{content:"";position:absolute;position-anchor:--dsm-mp-seg;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);border-radius:6px;background:var(--mp-raised);box-shadow:0 1px 2px #0000001f;transition:inset .25s var(--mp-ease)}
-        .dsm-mp .segmented button{position:relative}
-        .dsm-mp .segmented button.active,.dsm-mp .segmented button.active:hover:not(:disabled){anchor-name:--dsm-mp-seg;background:transparent;box-shadow:none}
+        .dsm-mp .segmented button,.dsm-mp .segmented .seg-custom{position:relative}
+        .dsm-mp .segmented button.active,.dsm-mp .segmented button.active:hover:not(:disabled),.dsm-mp .segmented .seg-custom.active{anchor-name:--dsm-mp-seg;background:transparent;box-shadow:none}
+        .dsm-mp .segmented .seg-custom.invalid{box-shadow:inset 0 0 0 1px var(--mp-error)}
       }
       /* 按下反馈；开关按住时滑块从 16px 拉宽到 20px，已开启时只右移 10px（34 宽 − 左右各 2 − 20），右缘仍贴边。 */
       .dsm-mp button:active:not(:disabled):not(.tab){transform:scale(.97)}
@@ -514,17 +522,17 @@ window.__ModuleLoader__.load({
       return next;
     }
     const CONTEXT_LIMIT_PRESETS = [0, 200_000, 500_000, 1_000_000];
-    // 接受正整数或带 K/M 后缀的简写（K 按千计，与屏蔽阈值及 DSH 一致）。
+    // 自定义输入框固定以 K（千 token，与屏蔽阈值及 DSH 一致）为单位；接受正数及可选 K 后缀，换算为正整数 token。
     function parseContextLimit(raw) {
       const text = String(raw ?? '').trim().replace(/[,\s_]+/g, '');
       if (!text) return null;
-      const match = /^(\d+(?:\.\d+)?)([km])?$/i.exec(text);
+      const match = /^(\d+(?:\.\d+)?)k?$/i.exec(text);
       if (!match) return null;
-      const unit = match[2]?.toLowerCase();
-      if (!unit && match[1].includes('.')) return null;
-      const factor = unit === 'm' ? 1_000_000 : unit === 'k' ? 1_000 : 1;
-      const value = Math.round(Number(match[1]) * factor);
+      const value = Math.round(Number(match[1]) * 1_000);
       return Number.isSafeInteger(value) && value >= 1 ? value : null;
+    }
+    function formatCustomContextK(value) {
+      return value > 0 ? String(value / 1_000) : '';
     }
     // 封顶后若为用户自定义的非整百 K 档位（如 350K / 1.5M），徽标如实显示该封顶值，不按百 K 向下归档。
     function formatCappedTokens(value) {
@@ -1414,16 +1422,16 @@ window.__ModuleLoader__.load({
       const selected = rows.filter((m) => m.enabled).length;
       const unsupported = backend?.supported === false;
       // 设置行：左侧标题与一句说明，右侧控件；开关整行可点。
-      const row = (title, hint, control, as = 'div', className = 'row') => h(as, { className },
+      const row = (title, hint, control, as = 'div') => h(as, { className: 'row' },
         h('span', { className: 'row-text' }, h('span', { className: 'row-title' }, title), hint ? h('span', { className: 'row-hint' }, hint) : null),
         h('span', { className: 'row-control' }, control));
       const toggle = (title, hint, checked, change, disabled) => row(title, hint,
         h('input', { type: 'checkbox', role: 'switch', className: 'switch', 'aria-label': title, checked, disabled, onChange: (e) => change(e.target.checked) }), 'label');
-      const choice = (title, hint, value, options, change, disabled, className) => row(title, hint,
+      const choice = (title, hint, value, options, change, disabled) => row(title, hint,
         h('div', { className: 'segmented', role: 'radiogroup', 'aria-label': title }, ...options.map(([option, label]) => h('button', {
           key: option, type: 'button', role: 'radio', 'aria-checked': value === option, className: value === option ? 'active' : '', disabled,
           onClick: () => value === option ? undefined : change(option),
-        }, label))), 'div', className);
+        }, label))));
       const addModel = () => { update({ models: [...rows, { id: '', name: '', enabled: true, input: ['text'], reasoningEfforts: [] }] }); setExpanded((old) => new Set([...old, rows.length])); };
       const checkConnection = () => perform(async () => { const result = await request({ action: 'check', baseURL: config.baseURL, apiKey: key || undefined }); setNotice({ text: t('connected', { version: result.version }) }); }, 'check');
       const pluginUpdate = updater.model.version?.phase === 'ready' && updater.model.version.updateAvailable;
@@ -1530,39 +1538,65 @@ window.__ModuleLoader__.load({
         switches: () => {
           const savedContextLimit = config.contextWindowLimit ?? 500_000;
           const customContextOpen = customContextLimit !== null || !CONTEXT_LIMIT_PRESETS.includes(savedContextLimit);
-          const customContextText = customContextLimit ?? (savedContextLimit > 0 ? String(savedContextLimit) : '');
+          const customContextText = customContextLimit ?? formatCustomContextK(savedContextLimit);
           const parsedCustomLimit = parseContextLimit(customContextText);
-          const applyCustomContextLimit = () => {
-            if (busy || !view.editable || !parsedCustomLimit || parsedCustomLimit === savedContextLimit) return;
+          const customContextInvalid = Boolean(customContextText.trim() && !parsedCustomLimit);
+          const contextDisabled = busy || !view.editable;
+          const commitCustomContextLimit = (revertOnInvalid = false) => {
+            if (contextDisabled) return;
+            if (!parsedCustomLimit) {
+              if (revertOnInvalid) setCustomContextLimit(null);
+              return;
+            }
+            if (parsedCustomLimit === savedContextLimit) { setCustomContextLimit(null); return; }
             return applyNow({ contextWindowLimit: parsedCustomLimit });
           };
           const selectContextLimit = (option) => {
-            if (option === 'custom') { setCustomContextLimit(savedContextLimit > 0 ? String(savedContextLimit) : ''); return; }
+            if (option === 'custom') { setCustomContextLimit(''); return; }
             if (option === savedContextLimit) { setCustomContextLimit(null); return; }
             return applyNow({ contextWindowLimit: option });
           };
-          return [
-            toggle(t('sync'), t('syncHint'), config.syncEnabled, (syncEnabled) => applyNow({ syncEnabled }), busy || !view.editable),
-            toggle(t('autoRoute'), t('autoRouteHint'), config.autoRoute, (autoRoute) => applyNow({ autoRoute }), busy || !view.editable),
-            choice(t('contextWindowLimit'), t('contextWindowLimitHint'), customContextOpen ? 'custom' : savedContextLimit,
-              [[0, t('contextLimitUnlimited')], [200_000, t('contextLimit200K')], [500_000, t('contextLimit500K')], [1_000_000, t('contextLimit1M')], ['custom', t('contextLimitCustom')]],
-              selectContextLimit, busy || !view.editable, customContextOpen ? 'row has-sub' : 'row'),
-            customContextOpen ? h('div', { className: 'context-limit-custom' },
+          const contextLimitControl = h('div', { className: 'segmented', role: 'radiogroup', 'aria-label': t('contextWindowLimit') },
+            ...[[0, t('contextLimitUnlimited')], [200_000, t('contextLimit200K')], [500_000, t('contextLimit500K')], [1_000_000, t('contextLimit1M')]].map(([option, label]) => h('button', {
+              key: option, type: 'button', role: 'radio', 'aria-checked': !customContextOpen && savedContextLimit === option,
+              className: !customContextOpen && savedContextLimit === option ? 'active' : '', disabled: contextDisabled,
+              onClick: () => (!customContextOpen && savedContextLimit === option) ? undefined : selectContextLimit(option),
+            }, label)),
+            customContextOpen
+              ? h('label', {
+                key: 'custom-input',
+                className: `seg-custom active${customContextInvalid ? ' invalid' : ''}`,
+                title: customContextInvalid ? t('contextLimitInvalid') : t('contextLimitCustomHint'),
+              },
               h('input', {
-                type: 'text', inputMode: 'numeric', 'aria-label': t('contextLimitCustomInput'), placeholder: t('contextLimitCustomPlaceholder'),
-                value: customContextText, disabled: busy || !view.editable,
+                type: 'text', inputMode: 'decimal', autoFocus: customContextLimit !== null,
+                'aria-label': t('contextLimitCustomInput'), 'aria-invalid': customContextInvalid || undefined,
+                placeholder: savedContextLimit > 0 ? formatCustomContextK(savedContextLimit) : '400',
+                value: customContextText, disabled: contextDisabled,
                 onChange: (e) => setCustomContextLimit(e.target.value),
-                onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCustomContextLimit(); } },
+                onKeyDown: (e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); return commitCustomContextLimit(false); }
+                  if (e.key === 'Escape') { e.preventDefault(); setCustomContextLimit(null); e.currentTarget?.blur?.(); }
+                },
+                onBlur: (e) => {
+                  // 焦点直接切到同一分段控件内的预设按钮时，让按钮的 onClick 接管，避免先用旧草稿发请求或置忙。
+                  if (e?.currentTarget?.closest?.('.segmented')?.contains?.(e?.relatedTarget)) return;
+                  return commitCustomContextLimit(true);
+                },
               }),
-              button(t('contextLimitApply'), applyCustomContextLimit, {
-                className: 'primary', disabled: busy || !view.editable || !parsedCustomLimit || parsedCustomLimit === savedContextLimit,
-              }),
-              customContextText.trim() && !parsedCustomLimit ? h('span', { className: 'error' }, t('contextLimitInvalid'))
-                : parsedCustomLimit ? h('span', { className: 'muted' }, `${parsedCustomLimit.toLocaleString()} tokens`) : null) : null,
+              h('span', { className: 'seg-unit', 'aria-hidden': true }, 'K'))
+              : h('button', {
+                key: 'custom', type: 'button', role: 'radio', 'aria-checked': false, className: '',
+                disabled: contextDisabled, onClick: () => selectContextLimit('custom'),
+              }, t('contextLimitCustom')));
+          return [
+            toggle(t('sync'), t('syncHint'), config.syncEnabled, (syncEnabled) => applyNow({ syncEnabled }), contextDisabled),
+            toggle(t('autoRoute'), t('autoRouteHint'), config.autoRoute, (autoRoute) => applyNow({ autoRoute }), contextDisabled),
+            row(t('contextWindowLimit'), t('contextWindowLimitHint'), contextLimitControl),
             choice(t('hideSmallContext'), t('hideSmallContextHint'), config.hideSmallContext ? config.smallContextLimit : 0,
               [[0, t('contextFilterOff')], [200_000, t('contextFilter200K')], [500_000, t('contextFilter500K')]],
-              (limit) => applyNow({ hideSmallContext: limit !== 0, ...(limit ? { smallContextLimit: limit } : {}) }), busy || !view.editable),
-            toggle(t('hideNonVision'), t('hideNonVisionHint'), config.hideNonVision, (hideNonVision) => applyNow({ hideNonVision }), busy || !view.editable),
+              (limit) => applyNow({ hideSmallContext: limit !== 0, ...(limit ? { smallContextLimit: limit } : {}) }), contextDisabled),
+            toggle(t('hideNonVision'), t('hideNonVisionHint'), config.hideNonVision, (hideNonVision) => applyNow({ hideNonVision }), contextDisabled),
             view.nativeProviders.length ? h('p', { className: 'notice' }, t('native')) : null,
           ];
         },
