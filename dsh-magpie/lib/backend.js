@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { compareVersions, downloadRelease, fetchRelease, formatError, sha256, versionOf } from './release.js';
@@ -80,6 +80,11 @@ export async function stopWindows(path) {
 
 // 「防止休眠」在 Magpie 里是三档：关闭、开启（keepAwake）、屏幕也常亮（再加 keepAwakeDisplay）。
 export const KEEP_AWAKE_MODES = Object.freeze(['off', 'on', 'display']);
+// 安装完成后每个目标只保留上一版本备份，其余旧版本在安装后删除。
+const MAX_BACKUPS = 1;
+const PART_FILE = /\.[a-f0-9]{16}\.part$/i;
+const BACKUP_FILE = /^[a-f0-9-]{36}\.exe$/;
+const MANIFEST_FILE = /^install-[a-f0-9]{24}\.json$/;
 
 /** 与 WB 一样把程序、备份和缓存放在 DSH home，绝不把 Magpie 的账号目录随程序搬走。 */
 export class MagpieBackend {
@@ -321,8 +326,8 @@ export class MagpieBackend {
         throw error;
       }
       staged = null; this.versions.delete(path);
-      // 失败时保留已校验的下载供下次直接使用；装好后再删。
-      rmSync(download.file, { force: true });
+      // 失败时保留已校验的下载供下次直接使用；装好后一并清理本次及此前残留的旧下载缓存。
+      this.clearDownloads(download.file);
       // 网页模式始终后台启动；托盘模式首次安装仍打开窗口，供用户完成配置。
       return { state: before.installed ? 'updated' : 'installed', version: this.latest.version, stopped, ...await this.start(path, { window: startMode === 'tray' && !before.installed, lightweight, startMode }) };
     } finally { try { if (staged) rmSync(staged, { force: true }); } finally { unlock(); } }
@@ -355,8 +360,8 @@ export class MagpieBackend {
       if (sha256(readFileSync(path)) !== hash) throw new Error('替换后文件校验失败');
       signal.throwIfAborted();
       const backups = [...(archived ? [archived] : []), ...(Array.isArray(previous) ? previous : [])];
-      atomicJson(manifest, { path, version: release.version, sha256: hash, installedAt: new Date().toISOString(), previous: backups.slice(0, 3) });
-      obsolete = backups.slice(3);
+      atomicJson(manifest, { path, version: release.version, sha256: hash, installedAt: new Date().toISOString(), previous: backups.slice(0, MAX_BACKUPS) });
+      obsolete = backups.slice(MAX_BACKUPS);
     } catch (error) {
       try { if (newMoved) rmSync(path); if (oldMoved) renameSync(retired, path); }
       catch (restoreError) { throw new Error(`升级失败且自动恢复未完成，旧程序保留于 ${retired}：${formatError(restoreError)}`, { cause: error }); }
@@ -366,8 +371,51 @@ export class MagpieBackend {
       throw new Error(`安装失败${oldMoved ? '，已恢复旧程序' : ''}：${formatError(error)}`, { cause: error });
     }
     // 安装已完成；旧副本清理失败不能把一个成功安装误报为失败或回滚。
-    if (oldMoved) try { rmSync(retired, { force: true }); } catch { /* 保留副本，供用户稍后清理。 */ }
-    for (const item of obsolete) if (/^[a-f0-9-]{36}\.exe$/.test(item.file)) try { rmSync(join(this.paths.versions, item.file), { force: true }); } catch { /* 下次由用户清理旧备份。 */ }
+    if (oldMoved) try { rmSync(retired, { force: true }); } catch { /* 保留副本，供下次安装或用户清理。 */ }
+    this.pruneTargetRemnants(path);
+    for (const item of obsolete) if (BACKUP_FILE.test(item.file)) try { rmSync(join(this.paths.versions, item.file), { force: true }); } catch { /* 下次安装时再清理 */ }
+    this.pruneBackups();
+  }
+  /** 安装成功后删除本次及此前残留的旧下载缓存；清理失败不影响已完成的安装。 */
+  clearDownloads(currentFile) {
+    if (currentFile) try { rmSync(currentFile, { force: true }); } catch { /* 清理失败不影响安装结果 */ }
+    const dir = join(this.paths.cache, 'downloads');
+    try {
+      for (const name of readdirSync(dir)) {
+        if (PART_FILE.test(name)) try { rmSync(join(dir, name), { force: true }); } catch { /* 下次安装时再清理 */ }
+      }
+    } catch { /* 目录不存在或无法读取时忽略 */ }
+  }
+  /** 清理目标目录中此前替换遗留的 .old / .download.exe 临时文件。 */
+  pruneTargetRemnants(path) {
+    const base = basename(path), dir = dirname(path);
+    try {
+      for (const name of readdirSync(dir)) {
+        const staleOld = name.startsWith(`${base}.`) && /^[a-f0-9-]{36}\.old$/i.test(name.slice(base.length + 1));
+        const staleStaged = name.startsWith(`.${base}.`) && /^[a-f0-9-]{36}\.download\.exe$/i.test(name.slice(base.length + 2));
+        if (staleOld || staleStaged) try { rmSync(join(dir, name), { force: true }); } catch { /* 留待下次安装清理 */ }
+      }
+    } catch { /* 目录无法读取时忽略 */ }
+  }
+  /** 清理 backend/versions 中不再被任何安装清单引用的残留旧版本。 */
+  pruneBackups() {
+    const keep = new Set();
+    try {
+      for (const name of readdirSync(this.paths.cache)) {
+        if (!MANIFEST_FILE.test(name)) continue;
+        const data = readJson(join(this.paths.cache, name));
+        // 任一清单异常时停止全量扫描，避免误删其他目标仍需保留的上一版本。
+        if (!data || typeof data !== 'object') return;
+        for (const item of Array.isArray(data.previous) ? data.previous : []) {
+          if (typeof item?.file === 'string') keep.add(item.file);
+        }
+      }
+    } catch { return; }
+    try {
+      for (const name of readdirSync(this.paths.versions)) {
+        if (BACKUP_FILE.test(name) && !keep.has(name)) try { rmSync(join(this.paths.versions, name), { force: true }); } catch { /* 下次安装时再清理 */ }
+      }
+    } catch { /* 首次安装时 versions 目录尚未创建 */ }
   }
   async dispose() { this.disposed = true; this.controller?.abort(); await this.pending?.catch(() => {}); }
 }

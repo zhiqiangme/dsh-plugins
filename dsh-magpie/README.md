@@ -105,9 +105,9 @@ DSH 的 `web_search` 通过宿主调用 Magpie 的 `/mcp/magpie/web-search`。�
 升级正在运行的 Magpie 时，下载、校验和等待对话空闲期间可以继续打开现有管理页，包括内嵌和浏览器入口。替换前才结束目标程序（包括托盘进程及其插件宿主子进程），尽量缩短网关不可用的时间；正在进行的请求会中断。无法结束时不替换、提示手动退出；结束后若替换失败，插件会在后台重新打开原程序。
 
 - 默认安装到 `<DSH_HOME>/magpie/backend/current/magpie.exe`，未指定 `DSH_HOME` 时使用 `~/.dsh`。`Magpie 程序路径` 可填写已有 exe 的绝对路径，留空恢复独立目录；通过「保存并同步」保存路径偏好。程序操作立即作用于填写的路径，但不会保存或覆盖模型草稿。
-- 下载中断后自动续传：连接 30 秒无数据即断开，从已下载的字节继续请求，最多尝试 5 次；仍失败时保留部分文件，再次点击「下载 Magpie」或「升级 Magpie」接着下载。部分文件以预期 SHA-256 命名，放在 `<DSH_HOME>/magpie/cache/downloads`，换了 Release 不会续到旧文件上；校验不符时删除并从头下载，安装成功后删除。
+- 下载中断后自动续传：连接 30 秒无数据即断开，从已下载的字节继续请求，最多尝试 5 次；仍失败时保留部分文件，再次点击「下载 Magpie」或「升级 Magpie」接着下载。部分文件以预期 SHA-256 命名，放在 `<DSH_HOME>/magpie/cache/downloads`，换了 Release 不会续到旧文件上；校验不符时删除并从头下载，安装成功后一并清理本次及此前残留的旧下载缓存。
 - 使用官方 [`yetone/magpie-releases`](https://github.com/yetone/magpie-releases/releases) 的最新正式版，选择完整 GUI 产物 `magpie-windows-amd64.exe` / `magpie-windows-arm64.exe`。使用 GitHub 提供的 SHA-256 digest，缺少时读取同一 Release 的 `SHA256SUMS`；无有效校验值则拒绝安装。`GITHUB_TOKEN` / `GH_TOKEN` 可提高版本查询额度，界面不返回 token。
-- 下载、校验与暂存版本验证通过后才替换；升级后再次验证，失败自动恢复旧文件。旧版备份放在 `<DSH_HOME>/magpie/backend/versions`，每个目标保留最近三次成功升级的备份。并发安装通过操作锁保护，插件关闭取消下载。Magpie 自己的账号、插件和设置目录不会迁移或清理。
+- 下载、校验与暂存版本验证通过后才替换；升级后再次验证，失败自动恢复旧文件。旧版备份放在 `<DSH_HOME>/magpie/backend/versions`，每个目标仅保留上一版本的备份，其余旧版本在安装完成后删除。并发安装通过操作锁保护，插件关闭取消下载。Magpie 自己的账号、插件和设置目录不会迁移或清理。
 - 下载升级目前支持 Windows x64 / ARM64；其他平台的模型管理照常使用。开发和测试可用 `DSH_MAGPIE_BACKEND_ROOT` 单独指定程序管理根目录。
 
 ### 自动更新 Magpie 程序

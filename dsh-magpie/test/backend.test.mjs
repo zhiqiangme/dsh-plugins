@@ -192,16 +192,31 @@ test('非 Windows 下载入口不可用，模型管理所需状态仍能读取',
   assert.throws(() => backend.install(), /Windows/);
 });
 
-test('连续升级仅保留该目标最近三个旧版本，无法退出运行中的程序时不替换', async (t) => {
+test('连续升级仅保留上一版本并清理残留旧版本、临时副本和旧下载缓存，无法退出运行中的程序时不替换', async (t) => {
   const { backend } = backendFixture(t);
   seed(backend);
+  const downloads = join(backend.paths.cache, 'downloads');
+  mkdirSync(downloads, { recursive: true });
+  mkdirSync(backend.paths.versions, { recursive: true });
+  const stalePart = join(downloads, 'magpie-windows-amd64.exe.0123456789abcdef.part');
+  const staleBackup = join(backend.paths.versions, '11111111-1111-1111-1111-111111111111.exe');
+  const staleOld = join(backend.paths.current, 'magpie.exe.22222222-2222-2222-2222-222222222222.old');
+  const staleStaged = join(backend.paths.current, '.magpie.exe.33333333-3333-3333-3333-333333333333.download.exe');
+  writeFileSync(stalePart, 'stale partial');
+  writeFileSync(staleBackup, 'magpie 0.0.9');
+  writeFileSync(staleOld, 'magpie 0.0.8');
+  writeFileSync(staleStaged, 'magpie 0.0.8');
   for (const version of ['0.1.2', '0.1.3', '0.1.4', '0.1.5']) {
     backend.fetchImpl = releaseFixture(version).fetchImpl;
     backend.install();
     assert.equal((await finish(backend)).phase, 'updated');
   }
-  assert.equal(readdirSync(backend.paths.versions).length, 3);
-  // 结束进程后仍在运行（例如权限不足）：不替换，也不额外再启动一个。
+  const kept = readdirSync(backend.paths.versions);
+  assert.equal(kept.length, 1);
+  assert.equal(readFileSync(join(backend.paths.versions, kept[0]), 'utf8'), 'magpie 0.1.4');
+  assert.deepEqual(readdirSync(downloads), [], '安装成功后一并清理旧下载缓存');
+  assert.deepEqual(readdirSync(backend.paths.current), ['magpie.exe'], '安装成功后清理遗留的 .old 与 .download.exe');
+  // 结束进程后仍在运行（例如权限不足）：不替换，也不额外再启动一个；失败时不删已下载缓存。
   const launched = [];
   backend.isRunning = async () => true;
   backend.launch = async (_path, args) => { launched.push(args); };
@@ -210,6 +225,16 @@ test('连续升级仅保留该目标最近三个旧版本，无法退出运行�
   assert.match((await finish(backend)).reason, /未能退出/);
   assert.equal(readFileSync(backend.paths.exe, 'utf8'), 'magpie 0.1.5');
   assert.deepEqual(launched, []);
+  assert.equal(readdirSync(downloads).length, 1, '升级失败时保留本次已校验的下载缓存供重试');
+  // 下一次升级到更新版本成功后，一并删掉 0.1.6 的旧下载缓存且只保留 0.1.5 备份。
+  backend.isRunning = async () => false;
+  backend.fetchImpl = releaseFixture('0.1.7').fetchImpl;
+  backend.install();
+  assert.equal((await finish(backend)).phase, 'updated');
+  assert.deepEqual(readdirSync(downloads), []);
+  const keptAfter = readdirSync(backend.paths.versions);
+  assert.equal(keptAfter.length, 1);
+  assert.equal(readFileSync(join(backend.paths.versions, keptAfter[0]), 'utf8'), 'magpie 0.1.5');
 });
 
 test('退出 Magpie 后升级失败时，在后台重新打开原程序', async (t) => {
