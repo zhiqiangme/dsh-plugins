@@ -1,7 +1,7 @@
 import { isLocal } from './config.js';
 import { targetPath } from './backend.js';
 
-export const RELEASE_DELAY = 30 * 60_000;
+export const RELEASE_DELAY = 60 * 60_000;
 export const CHECK_INTERVAL = 5 * 60_000;
 
 /** agents.list() covers all workspaces and subagents, including tool/approval waits. */

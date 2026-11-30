@@ -551,8 +551,8 @@ test('自动更新开关在更新页即时保存，等待期间也能关闭，�
   assert.equal(client.states[1], true);
   assert.deepEqual(host.own.options.config.models.map((m) => m.id), ['saved-model']);
   assert.equal(toggle().props.checked, false);
-  for (const [phase, message] of [['waiting-status', '无法确认对话状态'], ['cooling-down', '发布未满 30 分钟'], ['invalid-release-date', '无法确认版本发布时间'], ['cancelled', '自动升级已取消']]) {
-    Object.assign(operation, { phase, running: phase === 'waiting-status', eligibleAt: Date.parse('2026-10-25T00:30:00Z') });
+  for (const [phase, message] of [['waiting-status', '无法确认对话状态'], ['cooling-down', '发布未满 1 小时'], ['invalid-release-date', '无法确认版本发布时间'], ['cancelled', '自动升级已取消']]) {
+    Object.assign(operation, { phase, running: phase === 'waiting-status', eligibleAt: Date.parse('2026-10-25T01:00:00Z') });
     assert.ok(JSON.stringify(client.render()).includes(message));
   }
   Object.assign(operation, { phase: 'updated', running: false, version: '0.1.2' });

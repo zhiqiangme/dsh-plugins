@@ -43,7 +43,8 @@ test('默认开启，严格校验自动更新开关；宿主所有工作区/子�
   }
 });
 
-test('发布满 30 分钟才下载；最后一毫秒仍等待，到期立即允许安装', async (t) => {
+test('发布满 1 小时才下载；最后一毫秒仍等待，到期立即允许安装', async (t) => {
+  assert.equal(RELEASE_DELAY, 60 * 60_000);
   const f = setup(t);
   let downloads = 0;
   f.backend.fetchImpl = async (url, options) => { if (url.includes('/download/')) downloads++; return f.fetchImpl(url, options); };
