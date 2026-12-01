@@ -7,11 +7,25 @@ import { planAutoRoute, ROUTER_BASE_PATH } from '../lib/auto-route.js';
 
 const manual = (extra = {}) => resolveConfig({ syncEnabled: true, autoRoute: false, models: [{ id: 'group/custom', name: '手工名称', input: ['text', 'image'], reasoningEfforts: ['low', 'high'] }], ...extra });
 
-test('默认清单为空、同步与路由默认开启；地址与协议严格校验', () => {
+test('默认清单为空、同步默认开启且自动路由默认不路由；地址、协议与路由字段严格校验', () => {
   assert.deepEqual(resolveConfig().models, []);
   assert.equal(resolveConfig().syncEnabled, true, '同步默认开启');
-  assert.equal(resolveConfig().autoRoute, true, '自动路由默认开启');
+  assert.equal(resolveConfig().autoRouteMode, 'off', '自动路由默认不路由');
+  assert.equal(resolveConfig().autoRouteChannelFilter, 'include');
+  assert.deepEqual(resolveConfig().autoRouteChannels, []);
+  assert.equal(resolveConfig().autoRouteModelFilter, 'include');
+  assert.deepEqual(resolveConfig().autoRouteModels, []);
+  assert.equal(resolveConfig({ autoRoute: true }).autoRouteMode, 'all', '兼容旧配置显式保存的 autoRoute: true');
+  assert.equal(resolveConfig({ autoRoute: false }).autoRouteMode, 'off');
   assert.throws(() => resolveConfig({ autoRoute: 'yes' }), /自动路由开关/);
+  assert.throws(() => resolveConfig({ autoRouteMode: 'invalid' }), /自动路由模式/);
+  assert.throws(() => resolveConfig({ autoRouteChannelFilter: 'only' }), /渠道筛选方式/);
+  assert.throws(() => resolveConfig({ autoRouteModelFilter: 'only' }), /模型筛选方式/);
+  assert.throws(() => resolveConfig({ autoRouteChannels: 'workbuddy' }), /自动路由渠道/);
+  assert.throws(() => resolveConfig({ autoRouteChannels: [''] }), /自动路由渠道/);
+  assert.throws(() => resolveConfig({ autoRouteModels: [''] }), /自动路由模型/);
+  assert.deepEqual(resolveConfig({ autoRouteChannels: [' workbuddy ', 'workbuddy', 'qoder-cn'] }).autoRouteChannels, ['workbuddy', 'qoder-cn']);
+  assert.deepEqual(resolveConfig({ autoRouteModels: [' auto:glm-5.3 ', 'auto:glm-5.3'] }).autoRouteModels, ['auto:glm-5.3']);
   assert.equal(resolveConfig().hideSmallContext, true, '小上下文屏蔽默认开启');
   assert.throws(() => resolveConfig({ hideSmallContext: 'yes' }), /屏蔽小上下文/);
   assert.equal(resolveConfig().hideNonVision, false, '旧配置默认不屏蔽非视觉模型');
@@ -394,4 +408,68 @@ test('旧数字后缀与真实模型名碰撞时按 provider 实际方案迁移'
   await syncModels(config, { editor: host.editor, credentials: host.services.credentials, env: {}, routeOrigin: 'http://127.0.0.1:9876' });
   assert.deepEqual(host.llm.options.config.defaultModel, defaultModel, '稳定方案再次同步也不能被 legacy 碰撞反向抢占');
   assert.deepEqual(host.llm.options.config.allowedModels, allowedModels);
+});
+
+test('按渠道与按模型混合同步：DSH 名称区分自动路由与独立渠道，零路由时直连上游，局部切换正确迁移引用', async () => {
+  const models = [
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'trae-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'workbuddy/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+    { id: 'qoder-cn/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+    { id: 'workbuddy/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    { id: 'qoder-cn/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+  ];
+  const host = fakeHost({ syncEnabled: true, autoRouteMode: 'off', models });
+  host.llm.options.config.defaultModel = { provider: PROVIDER_ID, model: 'trae-cn/deepseek-v4.1-flash' };
+  host.llm.options.config.allowedModels = [
+    { provider: PROVIDER_ID, model: 'workbuddy/deepseek-v4.1-flash' },
+    { provider: PROVIDER_ID, model: 'qoder-cn/deepseek-v4.1-flash' },
+    { provider: PROVIDER_ID, model: 'trae-cn/deepseek-v4.1-flash' },
+  ];
+  const options = { editor: host.editor, credentials: host.services.credentials, env: {}, routeOrigin: 'http://127.0.0.1:9876' };
+
+  // 按渠道路由（空选择）没有任何 auto 条目，直接连 Magpie 网关，不依赖 routeOrigin。
+  const emptyChannel = resolveConfig({ syncEnabled: true, autoRouteMode: 'channel', autoRouteChannelFilter: 'include', autoRouteChannels: [], models });
+  const emptyPlanned = withProvider({}, emptyChannel);
+  assert.equal(emptyPlanned.config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:3425/v1/');
+  assert.equal(emptyPlanned.config.providers[PROVIDER_ID].models.length, 7);
+
+  // 按渠道路由选择 WorkBuddy + Qoder，Trae 单拎出去。
+  const byChannel = resolveConfig({ syncEnabled: true, autoRouteMode: 'channel', autoRouteChannelFilter: 'include', autoRouteChannels: ['workbuddy', 'qoder-cn'], models });
+  await syncModels(byChannel, options);
+  const channelProvider = host.llm.options.config.providers[PROVIDER_ID];
+  assert.equal(channelProvider.baseURL, `http://127.0.0.1:9876${ROUTER_BASE_PATH}/v1/`);
+  assert.deepEqual(channelProvider.models.map(({ id, name }) => [id, name]), [
+    ['auto:deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
+    ['trae-cn/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash Trae'],
+    ['auto:deepseek-v4-flash', 'DeepSeek-V4-Flash'],
+    ['auto:deepseek-v4-pro', 'DeepSeek-V4-Pro'],
+  ]);
+  assert.deepEqual(host.llm.options.config.defaultModel, { provider: PROVIDER_ID, model: 'trae-cn/deepseek-v4.1-flash' }, '独立渠道引用保持不变');
+  assert.deepEqual(host.llm.options.config.allowedModels, [
+    { provider: PROVIDER_ID, model: 'auto:deepseek-v4.1-flash' },
+    { provider: PROVIDER_ID, model: 'trae-cn/deepseek-v4.1-flash' },
+  ], '加入自动路由的 AB 合并去重，独立的 C 保留');
+
+  // 切换到按模型路由并排除 deepseek-v4.1-flash：flash 拆回三渠道，v4-flash 和 v4-pro 自动路由；原 auto:deepseek-v4.1-flash 引用迁回直连成员。
+  host.llm.options.config.defaultModel = { provider: PROVIDER_ID, model: 'auto:deepseek-v4.1-flash' };
+  host.llm.options.config.allowedModels = [
+    { provider: PROVIDER_ID, model: 'auto:deepseek-v4.1-flash' },
+    { provider: PROVIDER_ID, model: 'auto:deepseek-v4-pro' },
+  ];
+  const byModel = resolveConfig({ syncEnabled: true, autoRouteMode: 'model', autoRouteModelFilter: 'exclude', autoRouteModels: ['auto:deepseek-v4.1-flash'], models });
+  await syncModels(byModel, { ...options, previousConfig: byChannel });
+  assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map(({ id, name }) => [id, name]), [
+    ['workbuddy/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash WorkBuddy'],
+    ['qoder-cn/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash Qoder'],
+    ['trae-cn/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash Trae'],
+    ['auto:deepseek-v4-flash', 'DeepSeek-V4-Flash'],
+    ['auto:deepseek-v4-pro', 'DeepSeek-V4-Pro'],
+  ]);
+  assert.deepEqual(host.llm.options.config.defaultModel, { provider: PROVIDER_ID, model: 'workbuddy/deepseek-v4.1-flash' }, '被排除的模型从 auto 迁回其直连成员');
+  assert.deepEqual(host.llm.options.config.allowedModels, [
+    { provider: PROVIDER_ID, model: 'workbuddy/deepseek-v4.1-flash' },
+    { provider: PROVIDER_ID, model: 'auto:deepseek-v4-pro' },
+  ], '仍在自动路由中的模型保持 auto 引用');
 });

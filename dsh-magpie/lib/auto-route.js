@@ -60,6 +60,13 @@ function bareId(row) {
   return String(row.id ?? '').replace(/^.*\//, '');
 }
 
+/** 提取模型 ID 的渠道前缀；无斜杠（如手工路由组）时返回空串。 */
+export function modelProvider(row) {
+  const id = String(row?.id ?? '');
+  const slash = id.indexOf('/');
+  return slash > 0 ? id.slice(0, slash) : '';
+}
+
 export function isPreviewModel(row) {
   return MODEL_PREVIEW_MARKER.test(bareId(row).replace(/^auto:/, '')) || MODEL_PREVIEW_MARKER.test(row.name ?? '');
 }
@@ -112,23 +119,12 @@ function groupName(members, slug, legacyGrouping = false) {
   return baseName(clean, legacyGrouping).replace(/\s+/g, '-');
 }
 
-/**
- * 把当前勾选转换成 DSH 的 auto 条目和转发候选。两处共用同一份规划，避免界面列出的能力与实际选路不一致。
- * 组间按第一次出现的位置、组内按清单顺序排列；后者就是无固定记录时的选路优先级。
- *
- * ID 取实际模型名（`auto:kimi-k3.1-pro`），不再用内部别名，方便在 DSH 里对照。
- * 同名但不同款的条目使用候选原始 ID 的哈希后缀：取消、删除或重排另一组都不能让本组复用旧引用。
- * legacyIds 只用于读取本次改动前的 `-2` / `-3` 引用，新写入一律使用稳定后缀。
- * legacyGrouping 保留旧版误拆分或误合并的分组规则，只用于引用迁移，不用于新写入或请求选路。
- */
-export function planAutoRoute(config, { legacyIds = false, legacyGrouping = false } = {}) {
+function buildAutoGroups(rows, positions, { legacyIds = false, legacyGrouping = false } = {}) {
   const groups = [];
-  const positions = new Map(config.models.map((row, index) => [row, index]));
   const root = (group) => group?.parent ? root(group.parent) : group;
   // 裸 ID 键和名称键指向同一组：别名 ID 靠名称归组，组内后续成员两个键都要登记。
   const byKey = new Map();
-  for (const row of config.models) {
-    if (!row.enabled) continue;
+  for (const row of rows) {
     // ID 和名称两条合并路径都要隔离 Preview，避免同裸 ID 或别名形成跨型号的间接合并。
     const variant = legacyGrouping ? '' : isPreviewModel(row) ? 'preview:' : 'stable:';
     const keys = [routeKey(row.id, { legacyGrouping }), nameKey(row, legacyGrouping)].filter(Boolean).map((key) => variant + key);
@@ -179,4 +175,63 @@ export function planAutoRoute(config, { legacyIds = false, legacyGrouping = fals
     routes.set(entry.id, members);
   }
   return { entries, routes };
+}
+
+/**
+ * 把当前勾选按自动路由模式（不路由 / 按渠道 / 按模型 / 全部路由）转换成 DSH 条目和转发候选。
+ * 参与路由的条目按同款合并写入 routes，未参与的条目作为直连条目保留在 direct，两者按首次出现位置交错排序。
+ *
+ * ID 取实际模型名（`auto:kimi-k3.1-pro`），不再用内部别名，方便在 DSH 里对照。
+ * 同名但不同款的条目使用候选原始 ID 的哈希后缀：取消、删除或重排另一组都不能让本组复用旧引用。
+ * legacyIds 只用于读取本次改动前的 `-2` / `-3` 引用，新写入一律使用稳定后缀。
+ * legacyGrouping 保留旧版误拆分或误合并的分组规则，只用于引用迁移，不用于新写入或请求选路。
+ * all 为 true 时忽略当前模式，按全部已勾选模型计算完整同款分组（用于「按模型路由」候选项及旧引用迁移）。
+ */
+export function planAutoRoute(config, { legacyIds = false, legacyGrouping = false, all = false } = {}) {
+  const positions = new Map(config.models.map((row, index) => [row, index]));
+  const enabled = config.models.filter((row) => row.enabled);
+  const mode = all ? 'all' : (config.autoRouteMode ?? (config.autoRoute ? 'all' : 'off'));
+  if (mode === 'off') {
+    return { entries: enabled, routes: new Map(), direct: new Set(enabled.map((row) => row.id)) };
+  }
+  if (mode === 'all') {
+    const grouped = buildAutoGroups(enabled, positions, { legacyIds, legacyGrouping });
+    return { ...grouped, direct: new Set() };
+  }
+  if (mode === 'channel') {
+    const selected = new Set(config.autoRouteChannels ?? []);
+    const exclude = config.autoRouteChannelFilter === 'exclude';
+    const routedRows = [], directRows = [];
+    for (const row of enabled) {
+      const provider = modelProvider(row);
+      const routed = provider ? (exclude ? !selected.has(provider) : selected.has(provider)) : exclude;
+      (routed ? routedRows : directRows).push(row);
+    }
+    const grouped = buildAutoGroups(routedRows, positions, { legacyIds, legacyGrouping });
+    const items = [
+      ...grouped.entries.map((entry) => ({ pos: positions.get(grouped.routes.get(entry.id)[0]), entry })),
+      ...directRows.map((row) => ({ pos: positions.get(row), entry: row })),
+    ].sort((a, b) => a.pos - b.pos);
+    return { entries: items.map((item) => item.entry), routes: grouped.routes, direct: new Set(directRows.map((row) => row.id)) };
+  }
+  // 按模型路由：先对全部已勾选模型做同款分组，再按包含/排除决定该组是合并路由还是拆回各渠道单独使用。
+  const full = buildAutoGroups(enabled, positions, { legacyIds, legacyGrouping });
+  const selected = new Set(config.autoRouteModels ?? []);
+  const exclude = config.autoRouteModelFilter === 'exclude';
+  const routes = new Map(), direct = new Set(), items = [];
+  for (const entry of full.entries) {
+    const members = full.routes.get(entry.id);
+    const routed = exclude ? !selected.has(entry.id) : selected.has(entry.id);
+    if (routed) {
+      routes.set(entry.id, members);
+      items.push({ pos: positions.get(members[0]), entry });
+    } else {
+      for (const member of members) {
+        direct.add(member.id);
+        items.push({ pos: positions.get(member), entry: member });
+      }
+    }
+  }
+  items.sort((a, b) => a.pos - b.pos);
+  return { entries: items.map((item) => item.entry), routes, direct };
 }

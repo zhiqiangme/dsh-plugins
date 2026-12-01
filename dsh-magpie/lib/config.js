@@ -15,11 +15,15 @@ export const REASONING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium'
 // 侧边栏入口：auto 只在清单还没有模型时显示，引导首次配置；always / never 固定显示或隐藏。
 export const SIDEBAR_MODES = Object.freeze(['auto', 'always', 'never']);
 export const START_MODES = Object.freeze(['web', 'tray']);
+export const AUTO_ROUTE_MODES = Object.freeze(['off', 'channel', 'model', 'all']);
+export const AUTO_ROUTE_FILTERS = Object.freeze(['include', 'exclude']);
 // 卡片上的开关和下拉改完即保存；连接设置与模型清单仍走「保存并同步」。
-export const INSTANT_FIELDS = Object.freeze(['startMode', 'autoStart', 'autoUpdate', 'dailyModels', 'closeOnExit', 'autoLightweight', 'sidebarEntry', 'syncEnabled', 'autoRoute', 'contextWindowLimit', 'hideSmallContext', 'smallContextLimit', 'hideNonVision']);
+export const INSTANT_FIELDS = Object.freeze(['startMode', 'autoStart', 'autoUpdate', 'dailyModels', 'closeOnExit', 'autoLightweight', 'sidebarEntry', 'syncEnabled', 'autoRoute', 'autoRouteMode', 'autoRouteChannelFilter', 'autoRouteChannels', 'autoRouteModelFilter', 'autoRouteModels', 'contextWindowLimit', 'hideSmallContext', 'smallContextLimit', 'hideNonVision']);
 // 统一上下文长度上限默认值（K 按千计）；0 表示不限制。
 export const DEFAULT_CONTEXT_WINDOW_LIMIT = 500_000;
 export const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+/** 判断配置是否启用了任意形式的自动路由（兼容仅写旧布尔字段的配置对象）。 */
+export const isAutoRouteEnabled = (config) => (config?.autoRouteMode ?? (config?.autoRoute === true ? 'all' : 'off')) !== 'off';
 
 /** 按统一上限封顶已知上下文窗口；0 表示不限制，小于上限或未知的模型保持原值。 */
 export function effectiveContextWindow(contextWindow, limit = DEFAULT_CONTEXT_WINDOW_LIMIT) {
@@ -55,6 +59,12 @@ function positive(value, label) {
   return n;
 }
 
+function stringList(value, label, maxItemLength) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 512) throw new Error(`${label}必须是数组，最多 512 项`);
+  return [...new Set(value.map((item) => text(item, label, maxItemLength)))];
+}
+
 export function normalizeModel(raw) {
   const row = object(raw);
   const id = text(row.id, '模型 ID', 512);
@@ -87,6 +97,18 @@ export function resolveConfig(raw = {}) {
   if (!APIS.includes(api)) throw new Error('不支持的 API 协议');
   if (value.syncEnabled !== undefined && typeof value.syncEnabled !== 'boolean') throw new Error('同步开关必须是布尔值');
   if (value.autoRoute !== undefined && typeof value.autoRoute !== 'boolean') throw new Error('自动路由开关必须是布尔值');
+  if (value.autoRouteMode !== undefined && !AUTO_ROUTE_MODES.includes(value.autoRouteMode)) throw new Error(`自动路由模式只能是 ${AUTO_ROUTE_MODES.join('、')}`);
+  // 默认不路由；兼容旧版配置与调用中显式传入的 autoRoute 布尔值。
+  // 规范化后的配置只保留 autoRouteMode，不输出冗余的 autoRoute 字段，避免覆盖时出现二义性。
+  let autoRouteMode = value.autoRouteMode ?? 'off';
+  if (value.autoRoute === false) autoRouteMode = 'off';
+  else if (value.autoRoute === true && (value.autoRouteMode === undefined || value.autoRouteMode === 'off')) autoRouteMode = 'all';
+  const autoRouteChannelFilter = value.autoRouteChannelFilter ?? 'include';
+  if (!AUTO_ROUTE_FILTERS.includes(autoRouteChannelFilter)) throw new Error(`渠道筛选方式只能是 ${AUTO_ROUTE_FILTERS.join('、')}`);
+  const autoRouteChannels = stringList(value.autoRouteChannels, '自动路由渠道', 200);
+  const autoRouteModelFilter = value.autoRouteModelFilter ?? 'include';
+  if (!AUTO_ROUTE_FILTERS.includes(autoRouteModelFilter)) throw new Error(`模型筛选方式只能是 ${AUTO_ROUTE_FILTERS.join('、')}`);
+  const autoRouteModels = stringList(value.autoRouteModels, '自动路由模型', 512);
   if (value.hideSmallContext !== undefined && typeof value.hideSmallContext !== 'boolean') throw new Error('屏蔽小上下文开关必须是布尔值');
   if (value.hideNonVision !== undefined && typeof value.hideNonVision !== 'boolean') throw new Error('屏蔽不支持图片的模型开关必须是布尔值');
   // K 按千计；保留旧开关，未指定阈值的旧配置继续使用 500K。
@@ -108,9 +130,19 @@ export function resolveConfig(raw = {}) {
   if (new Set(models.map((x) => x.id)).size !== models.length) throw new Error('模型 ID 不能重复');
   const magpiePath = value.magpiePath === undefined || value.magpiePath === '' ? '' : text(value.magpiePath, 'Magpie 程序路径', 1024);
   if (magpiePath && (!isAbsolute(magpiePath) || !/\.exe$/i.test(magpiePath))) throw new Error('Magpie 程序路径必须是 exe 文件的绝对路径');
-  // 同步与自动路由默认开启：空清单不会生成 provider，首次同步目录后即可直接用；旧配置里显式保存的 false 不受影响。
+  // 同步默认开启、自动路由默认不路由（off）：空清单不会生成 provider；旧配置里显式保存的 autoRoute: true 映射为 all。
   // 排序只有「按模型」和「手动」两种：没有手动排序标记时，全量同步一律按模型名称排好（旧的目录顺序标记直接忽略）。
-  return { enabled: value.enabled !== false, baseURL: gatewayURL(value.baseURL), api, syncEnabled: value.syncEnabled !== false, autoRoute: value.autoRoute !== false, contextWindowLimit, hideSmallContext: value.hideSmallContext !== false, smallContextLimit, hideNonVision: value.hideNonVision === true, closeOnExit: value.closeOnExit === true, autoStart: value.autoStart !== false, startMode: value.startMode ?? 'web', autoUpdate: value.autoUpdate !== false, dailyModels: value.dailyModels !== false, autoLightweight: value.autoLightweight !== false, manualOrder: value.manualOrder === true, sidebarEntry: value.sidebarEntry ?? 'auto', models, ...(magpiePath ? { magpiePath } : {}) };
+  return {
+    enabled: value.enabled !== false, baseURL: gatewayURL(value.baseURL), api,
+    syncEnabled: value.syncEnabled !== false,
+    autoRouteMode,
+    autoRouteChannelFilter, autoRouteChannels,
+    autoRouteModelFilter, autoRouteModels,
+    contextWindowLimit, hideSmallContext: value.hideSmallContext !== false, smallContextLimit, hideNonVision: value.hideNonVision === true,
+    closeOnExit: value.closeOnExit === true, autoStart: value.autoStart !== false, startMode: value.startMode ?? 'web',
+    autoUpdate: value.autoUpdate !== false, dailyModels: value.dailyModels !== false, autoLightweight: value.autoLightweight !== false,
+    manualOrder: value.manualOrder === true, sidebarEntry: value.sidebarEntry ?? 'auto', models, ...(magpiePath ? { magpiePath } : {}),
+  };
 }
 
 export function revision(config) {

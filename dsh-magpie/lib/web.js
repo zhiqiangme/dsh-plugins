@@ -3,7 +3,7 @@ import { createVersionChecker } from './update.js';
 import { createRouterEndpoint } from './router-endpoint.js';
 import { ROUTER_BASE_PATH } from './auto-route.js';
 import { findEntry, LLM_PACKAGE } from './models.js';
-import { PROVIDER_ID } from './config.js';
+import { isAutoRouteEnabled, PROVIDER_ID } from './config.js';
 import { createWebProxy, WEB_UI_PREFIX } from './web-proxy.js';
 
 export const MODELS_PATH = '/plugins/dsh-magpie/models';
@@ -93,7 +93,7 @@ export function registerPanel(ctx, manager, { checkVersion = createVersionChecke
     ctx.effect(() => server.register({ kind: 'prefix', path: WEB_UI_PREFIX, handler: createWebProxy(ctx, manager, { reject: rejection }) }), 'dsh-magpie: web ui proxy');
     ctx.effect(() => endpoint.stop, 'dsh-magpie: router endpoint');
     // webServer 可能晚于 configEditor 就绪；路由地址可用后补一轮，初次过早同步不会留下旧地址。
-    manager.routeReady.then(() => { if (!manager.disposed && manager.current?.()?.autoRoute) manager.enqueue(() => manager.sync()); });
+    manager.routeReady.then(() => { if (!manager.disposed && isAutoRouteEnabled(manager.current?.())) manager.enqueue(() => manager.sync()); });
   };
   if (typeof ctx.inject === 'function') ctx.inject(['webServer'], mount);
   else mount(ctx);

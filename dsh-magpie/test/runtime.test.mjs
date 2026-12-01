@@ -20,7 +20,7 @@ function setup(options) {
 }
 
 test('DSH 的同一轮沿用渠道，故障后采用新渠道，同一会话的新一轮重新分配', async (t) => {
-  const config = { models: [
+  const config = { autoRouteMode: 'all', models: [
     { id: 'a/model', name: 'Model', input: ['text', 'image'] },
     { id: 'b/model', name: 'Model' },
   ] };
@@ -77,7 +77,7 @@ test('DSH 的同一轮沿用渠道，故障后采用新渠道，同一会话的�
 });
 
 test('真实路由余额不足可通过渠道状态接口查看并恢复，读取不联网且不编辑配置', async (t) => {
-  const host = fakeHost({ models: [{ id: 'qoder-cn/model', name: 'Model' }] });
+  const host = fakeHost({ autoRouteMode: 'all', models: [{ id: 'qoder-cn/model', name: 'Model' }] });
   let reads = 0;
   const manager = new ModelManager(host.ctx, host.own.options.config, { env: {}, backend: { describe: async () => ({}) }, fetchImpl: async (url) => {
     reads++;
@@ -477,19 +477,61 @@ test('webServer 已就绪时自动路由地址懒加载，无需面板先登记�
   assert.equal(host.llm.options.config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:9876/plugins/dsh-magpie/router/v1/');
 });
 
-test('自动路由开关即时保存并重写 provider，引用与后续版本号连续', async () => {
+test('自动路由模式与渠道/模型筛选即时保存并重写 provider，引用与后续版本号连续，清理旧布尔字段', async () => {
   const host = setup();
   host.manager.routeOrigin = 'http://127.0.0.1:9876';
+  // 模拟旧配置遗留的 autoRoute: true 字段，保存或即时修改后应自动迁到 autoRouteMode 并清理旧键。
+  host.own.options.config = { autoRoute: true };
   const before = await host.manager.describe();
-  const saved = await host.manager.handle({ action: 'save', revision: before.revision, config: { syncEnabled: true, models: [{ id: 'a/deepseek' }] } });
+  assert.equal(before.config.autoRouteMode, 'all');
+  const saved = await host.manager.handle({ action: 'save', revision: before.revision, config: {
+    syncEnabled: true, autoRouteMode: 'off', models: [
+      { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+      { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+      { id: 'trae-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+      { id: 'workbuddy/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+      { id: 'qoder-cn/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    ],
+  } });
+  assert.equal(Object.hasOwn(host.own.options.config, 'autoRoute'), false, '保存后清除废弃的旧布尔字段');
+  assert.deepEqual(saved.autoRouteGroups.map((g) => [g.id, g.name, g.members.length]), [
+    ['auto:deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', 3],
+    ['auto:deepseek-v4-pro', 'DeepSeek-V4-Pro', 2],
+  ]);
+  assert.equal(host.llm.options.config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:3425/v1/');
+  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models.length, 5);
+
+  // 兼容旧的布尔 patch
   const enabled = await host.manager.handle({ action: 'patch', revision: saved.revision, patch: { autoRoute: true } });
-  assert.equal(enabled.config.autoRoute, true);
+  assert.equal(enabled.config.autoRouteMode, 'all');
   assert.equal(enabled.sync.ok, true);
-  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].id, 'auto:deepseek');
+  assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map((m) => m.id), ['auto:deepseek-v4.1-flash', 'auto:deepseek-v4-pro']);
   assert.match(host.llm.options.config.providers[PROVIDER_ID].baseURL, /\/plugins\/dsh-magpie\/router\/v1\/$/);
-  const disabled = await host.manager.handle({ action: 'patch', revision: enabled.revision, patch: { autoRoute: false } });
+
+  // 按渠道路由：选择 WorkBuddy + Qoder，Trae 单独保留
+  const byChannel = await host.manager.handle({
+    action: 'patch', revision: enabled.revision,
+    patch: { autoRouteMode: 'channel', autoRouteChannelFilter: 'include', autoRouteChannels: ['workbuddy', 'qoder-cn'] },
+  });
+  assert.equal(byChannel.sync.ok, true);
+  assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map((m) => m.id), [
+    'auto:deepseek-v4.1-flash', 'trae-cn/deepseek-v4.1-flash', 'auto:deepseek-v4-pro',
+  ]);
+
+  // 按模型路由：排除 deepseek-v4.1-flash
+  const byModel = await host.manager.handle({
+    action: 'patch', revision: byChannel.revision,
+    patch: { autoRouteMode: 'model', autoRouteModelFilter: 'exclude', autoRouteModels: ['auto:deepseek-v4.1-flash'] },
+  });
+  assert.equal(byModel.sync.ok, true);
+  assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map((m) => m.id), [
+    'workbuddy/deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash', 'trae-cn/deepseek-v4.1-flash', 'auto:deepseek-v4-pro',
+  ]);
+
+  // 切回不路由：恢复直连 Magpie 网关
+  const disabled = await host.manager.handle({ action: 'patch', revision: byModel.revision, patch: { autoRouteMode: 'off' } });
   assert.equal(disabled.sync.ok, true);
-  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].id, 'a/deepseek');
+  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models.length, 5);
   assert.equal(host.llm.options.config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:3425/v1/');
 });
 

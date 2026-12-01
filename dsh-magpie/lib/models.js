@@ -53,14 +53,14 @@ export function catalogModels(payload) {
   }).filter((m) => !seen.has(m.id) && seen.add(m.id));
 }
 
-export function modelEntries(config) {
-  const models = config.autoRoute ? planAutoRoute(config).entries : config.models.filter((m) => m.enabled);
+export function modelEntries(config, planned = planAutoRoute(config)) {
   const limit = config.contextWindowLimit ?? DEFAULT_CONTEXT_WINDOW_LIMIT;
-  return models.map(({ enabled: _enabled, reasoningEfforts, contextWindow: rawContext, maxTokens, ...m }) => {
+  return planned.entries.map(({ enabled: _enabled, reasoningEfforts, contextWindow: rawContext, maxTokens, ...m }) => {
     const contextWindow = effectiveContextWindow(rawContext, limit);
+    const isAuto = planned.routes.has(m.id);
     return {
       ...m,
-      name: config.autoRoute ? withoutFreeLabel(normalizeDisplayName(m.name)) : dshModelName(m),
+      name: isAuto ? withoutFreeLabel(normalizeDisplayName(m.name)) : dshModelName(m),
       ...(contextWindow ? { contextWindow } : {}),
       // 封顶后的上下文窗口可能不大于原最大输出；省略该项避免 llm-pi-ai 拒绝整个 provider。
       ...(maxTokens && (!contextWindow || maxTokens < contextWindow) ? { maxTokens } : {}),
@@ -107,14 +107,16 @@ export async function retargetModelRefs({ editor, entries, routes, previousRoute
     const ownedMembers = sameVariant.length ? sameVariant : oldMembers;
     if (!previousOwners.has(oldId)) previousOwners.set(oldId, ownedMembers);
     let target;
-    if (autoRoute) {
+    if (autoRoute && currentRoutes.length) {
       const oldIds = new Set(ownedMembers.map((row) => row.id));
       let best = 0;
       for (const [id, members] of currentRoutes) {
         const score = members.reduce((count, row) => count + Number(oldIds.has(row.id)), 0);
         if (score > best) { best = score; target = id; }
       }
-    } else {
+    }
+    // 局部退出自动路由（如按渠道/按模型排除）或关闭自动路由时，若原成员已改为直连条目，迁回对应直连 ID。
+    if (!target) {
       target = ownedMembers.find((row) => current.has(row.id))?.id;
     }
     if (target && !migrations.has(oldId)) migrations.set(oldId, target);
@@ -162,16 +164,18 @@ export function withProvider(current, config, { routeOrigin } = {}) {
   const providers = { ...object(base.providers) };
   const previous = providers[PROVIDER_ID];
   if (previous && previous.apiKeyEnv !== KEY_REF) throw new Error(`${PROVIDER_ID} 已被其它配置占用，未覆盖`);
-  const entries = modelEntries(config);
+  const planned = planAutoRoute(config);
+  const entries = modelEntries(config, planned);
+  const useRouter = planned.routes.size > 0;
   if (!previous && (!config.enabled || !config.syncEnabled || entries.length === 0)) return { changed: false, config: base, count: 0 };
   if (!config.enabled || !config.syncEnabled || entries.length === 0) delete providers[PROVIDER_ID];
   else {
     const { reasoning: _reasoning, ...kept } = object(previous);
     const origin = typeof routeOrigin === 'function' ? routeOrigin() : routeOrigin;
-    if (config.autoRoute && !origin) throw new Error('自动路由需要宿主 webServer 与可用的本机路由地址');
+    if (useRouter && !origin) throw new Error('自动路由需要宿主 webServer 与可用的本机路由地址');
     providers[PROVIDER_ID] = {
       ...kept, displayName: 'Magpie', apiKeyEnv: KEY_REF,
-      baseURL: config.autoRoute ? `${origin}${ROUTER_BASE_PATH}${config.api === 'anthropic-messages' ? '' : '/v1/'}` : `${config.baseURL}${config.api === 'anthropic-messages' ? '' : '/v1/'}`,
+      baseURL: useRouter ? `${origin}${ROUTER_BASE_PATH}${config.api === 'anthropic-messages' ? '' : '/v1/'}` : `${config.baseURL}${config.api === 'anthropic-messages' ? '' : '/v1/'}`,
       api: config.api, models: entries,
       ...(previous?.reasoning && entries.every((m) => m.reasoningEfforts?.[previous.reasoning]) ? { reasoning: previous.reasoning } : {}),
     };
@@ -203,19 +207,23 @@ export async function syncModels(config, { editor, credentials, env = process.en
   const before = previousConfig ?? config;
   const currentPlan = planAutoRoute(config);
   const previousPlans = [
-    planAutoRoute(before), planAutoRoute(before, { legacyIds: true }),
-    planAutoRoute(before, { legacyGrouping: true }), planAutoRoute(before, { legacyGrouping: true, legacyIds: true }),
+    planAutoRoute(before),
+    planAutoRoute(before, { all: true }),
+    planAutoRoute(before, { all: true, legacyIds: true }),
+    planAutoRoute(before, { all: true, legacyGrouping: true }),
+    planAutoRoute(before, { all: true, legacyGrouping: true, legacyIds: true }),
   ];
   // 真实模型名可能以 2 或哈希文本结尾，与另一种规划的 ID 撞名。实际 provider 中命中更多的方案才优先认领旧引用。
   const score = (plan) => previousProviderIds.reduce((total, id) => total + Number(plan.routes.has(id)), 0);
   // 新规则已把 Seed-Evolving 合并，必须同时重建旧分组，才能找回它原来的哈希或数字后缀 ID。
   const previousRoutes = previousPlans.sort((a, b) => score(b) - score(a)).map((plan) => plan.routes);
+  const hasRoutes = config.enabled && config.syncEnabled && currentPlan.routes.size > 0;
   const refs = await retargetModelRefs({
     editor,
-    entries: config.enabled && config.syncEnabled ? modelEntries(config) : [],
-    routes: config.enabled && config.syncEnabled && config.autoRoute ? currentPlan.routes : undefined,
+    entries: config.enabled && config.syncEnabled ? modelEntries(config, currentPlan) : [],
+    routes: hasRoutes ? currentPlan.routes : undefined,
     previousRoutes,
-    autoRoute: config.enabled && config.syncEnabled && config.autoRoute,
+    autoRoute: hasRoutes,
   });
   return { state: planned.changed ? 'updated' : 'unchanged', count: config.enabled && config.syncEnabled ? planned.count : 0, refs };
 }

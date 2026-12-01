@@ -16,7 +16,30 @@ window.__ModuleLoader__.load({
       mirrored: '已按 Magpie 当前目录覆盖保存，DSH 分组现有 {count} 个模型。',
       catalogAdded: '本次导入新增 {count} 个模型。', catalogUnchanged: '本次导入没有新模型。',
       sync: '同步到 DSH', syncHint: '勾选的模型按顺序写入 DSH 的“Magpie”分组；关闭即移除该分组。',
-      autoRoute: '自动路由（同款模型合并）', autoRouteHint: '同款模型合并为 Auto 条目。优先分配其它运行中对话占用较少的渠道，同占用时按积分最近到期及失败顺序选择，每小时刷新到期优先级。一般失败后移，余额不足当天停用，可在「渠道」页恢复；主动取消不调整。北京时间每日 04:00 恢复停用。60 秒无有效输出会切换可重试出口。开关立即保存并同步。',
+      autoRouteMode: '自动路由模式', autoRouteOff: '不路由', autoRouteByChannel: '按渠道路由', autoRouteByModel: '按模型路由', autoRouteAll: '全部路由',
+      autoRouteOffHint: '不合并同款模型，所有已勾选模型按渠道单独同步到 DSH。选项立即保存并同步。',
+      autoRouteByChannelHint: '按渠道选择或排除参与同款自动路由的出口，未参与渠道的模型单拎出去单独使用。选项立即保存并同步。',
+      autoRouteByModelHint: '在已勾选模型的同款分组中选择或排除参与自动路由的模型，未参与的模型按渠道单独使用。选项立即保存并同步。',
+      autoRouteAllHint: '所有已勾选的同款模型合并为自动路由条目同步到 DSH。选项立即保存并同步。',
+      autoRouteRulesHint: '路由策略：优先分配其它运行中对话占用较少的渠道，同占用时按积分最近到期及失败顺序选择，每小时刷新到期优先级。一般失败后移，余额不足当天停用，可在「渠道」页恢复；主动取消不调整。北京时间每日 04:00 恢复停用。60 秒无有效输出会切换可重试出口。',
+      autoRouteChannelFilter: '渠道筛选方式', autoRouteChannelInclude: '选择渠道', autoRouteChannelExclude: '排除渠道',
+      autoRouteChannelIncludeHint: '勾选的渠道加入同款自动路由，未勾选的渠道单拎出去单独使用。改完立即保存并同步。',
+      autoRouteChannelExcludeHint: '勾选的渠道单拎出去单独使用，其余未勾选的渠道加入同款自动路由。改完立即保存并同步。',
+      autoRouteChannelIncludeCount: '已选择 {selected} / {total} 个渠道加入自动路由',
+      autoRouteChannelExcludeCount: '已排除 {selected} / {total} 个渠道，其余 {routed} 个加入自动路由',
+      autoRouteChannelsEmpty: '当前没有已勾选的渠道模型，请先在「模型」页勾选模型。',
+      autoRouteModelFilter: '模型筛选方式', autoRouteModelInclude: '选择模型', autoRouteModelExclude: '排除模型',
+      autoRouteModelIncludeHint: '勾选的模型加入同款自动路由，未勾选的模型按渠道单独使用。改完立即保存并同步。',
+      autoRouteModelExcludeHint: '勾选的模型不加入自动路由（按渠道单独使用），其余模型加入同款自动路由。改完立即保存并同步。',
+      autoRouteModelIncludeCount: '已选择 {selected} / {total} 个模型加入自动路由',
+      autoRouteModelExcludeCount: '已排除 {selected} / {total} 个模型，其余 {routed} 个加入自动路由',
+      autoRouteModelSearch: '搜索已勾选模型或渠道',
+      autoRouteModelsEmpty: '当前没有已勾选的模型，请先在「模型」页勾选模型。',
+      autoRouteModelCount: '{count} 个模型', autoRouteExitCount: '{count} 个出口',
+      autoRouteNoEnabledModels: '无已勾选模型', autoRouteNotEnabled: '未在已勾选模型中',
+      autoRouteBadgeRouted: '自动路由', autoRouteBadgeDirect: '单独使用',
+      autoRoutePreviewSummary: 'DSH 模型分组预览：共 {total} 项（{routed} 个自动路由，{direct} 个单独使用）',
+      autoRouteDraftHint: '模型清单有未保存的更改，点击底栏「保存并同步」后新勾选的模型才会写入 DSH。',
       contextWindowLimit: '模型上下文上限', contextWindowLimitHint: '统一封顶模型的最大上下文窗口，并同步到 DSH 模型目录；小于上限或未知的模型保持原值（保留原始值，调高或取消后自动恢复）。改完立即保存并同步。',
       contextLimitUnlimited: '不限制', contextLimit200K: '200K', contextLimit500K: '500K', contextLimit1M: '1M', contextLimitCustom: '自定义',
       contextLimitCustomInput: '自定义上下文上限', contextLimitCustomHint: '输入数值（单位 K），按回车或失焦保存',
@@ -76,7 +99,7 @@ window.__ModuleLoader__.load({
       closeOnExitHint: '结束本机 Magpie；停用或更新插件不会触发。',
       sidebarLabel: 'Magpie', sidebarEntry: '侧边栏入口', sidebarAuto: '自动', sidebarAlways: '显示', sidebarNever: '隐藏',
       sidebarEntryHint: '左上角「插件」一栏的 Magpie 入口。自动：清单为空时显示，保存模型后隐藏。',
-      tabModels: '模型', tabChannels: '渠道', tabSwitches: '开关', tabConnection: '连接', tabWebSearch: '联网搜索', tabPreferences: '偏好', tabUpdates: '更新',
+      tabModels: '模型', tabAutoRoute: '自动路由', tabChannels: '渠道', tabSwitches: '开关', tabConnection: '连接', tabWebSearch: '联网搜索', tabPreferences: '偏好', tabUpdates: '更新',
       webSearchHint: '使用「连接」中已保存的网关。轮换方式及搜索来源优先级由 Magpie 管理。',
       webSearchActive: 'DSH 正在使用 Magpie 搜索。', webSearchInactive: '可将 DSH 的网页搜索切换为 Magpie。',
       webSearchUnsupported: '当前 DSH 未提供原生搜索注册接口。', webSearchReadOnly: 'DSH 搜索设置暂不可写。',
@@ -127,7 +150,30 @@ window.__ModuleLoader__.load({
       mirrored: 'Replaced and saved the list from Magpie. The DSH group now has {count} models.',
       catalogAdded: 'This import added {count} models.', catalogUnchanged: 'No new models in this import.',
       sync: 'Sync to DSH', syncHint: 'Ticked models go into the DSH “Magpie” group in this order; turning this off removes the group.',
-      autoRoute: 'Auto route (merge identical models)', autoRouteHint: 'Merges identical models into Auto entries. Prefer channels used by fewer other running conversations, then credit expiry and failure order. Refresh expiry priority hourly. General failures move a channel back; insufficient balance pauses it until 04:00 Beijing time or manual recovery in Channels. Client cancellation does not change routing. Retryable failures or 60 seconds without initial output try another route. Saves and syncs immediately.',
+      autoRouteMode: 'Auto route mode', autoRouteOff: 'Off', autoRouteByChannel: 'By channel', autoRouteByModel: 'By model', autoRouteAll: 'Route all',
+      autoRouteOffHint: 'Does not merge identical models; every ticked model syncs to DSH individually by channel. Saves and syncs immediately.',
+      autoRouteByChannelHint: 'Include or exclude channels for identical-model routing; models from other channels stay standalone. Saves and syncs immediately.',
+      autoRouteByModelHint: 'Include or exclude ticked model groups for identical-model routing; excluded models stay standalone by channel. Saves and syncs immediately.',
+      autoRouteAllHint: 'Merges all ticked identical models into auto-routed entries in DSH. Saves and syncs immediately.',
+      autoRouteRulesHint: 'Routing policy: prefer channels used by fewer other running conversations, then credit expiry and failure order, refreshing expiry hourly. General failures move a channel back; insufficient balance pauses it until 04:00 Beijing time or manual recovery in Channels. Client cancellation does not change routing. Retryable failures or 60 seconds without initial output try another route.',
+      autoRouteChannelFilter: 'Channel rule', autoRouteChannelInclude: 'Include channels', autoRouteChannelExclude: 'Exclude channels',
+      autoRouteChannelIncludeHint: 'Ticked channels join auto-routing; unticked channels stay standalone. Saves and syncs immediately.',
+      autoRouteChannelExcludeHint: 'Ticked channels stay standalone; all other channels join auto-routing. Saves and syncs immediately.',
+      autoRouteChannelIncludeCount: '{selected} / {total} channels selected for auto-routing',
+      autoRouteChannelExcludeCount: '{selected} / {total} channels excluded; {routed} auto-routed',
+      autoRouteChannelsEmpty: 'No ticked channel models yet. Select models in the Models tab first.',
+      autoRouteModelFilter: 'Model rule', autoRouteModelInclude: 'Include models', autoRouteModelExclude: 'Exclude models',
+      autoRouteModelIncludeHint: 'Ticked models join auto-routing; unticked models stay standalone by channel. Saves and syncs immediately.',
+      autoRouteModelExcludeHint: 'Ticked models stay standalone by channel; all other ticked models join auto-routing. Saves and syncs immediately.',
+      autoRouteModelIncludeCount: '{selected} / {total} models selected for auto-routing',
+      autoRouteModelExcludeCount: '{selected} / {total} models excluded; {routed} auto-routed',
+      autoRouteModelSearch: 'Search ticked models or channels',
+      autoRouteModelsEmpty: 'No ticked models yet. Select models in the Models tab first.',
+      autoRouteModelCount: '{count} models', autoRouteExitCount: '{count} routes',
+      autoRouteNoEnabledModels: 'No ticked models', autoRouteNotEnabled: 'Not currently ticked',
+      autoRouteBadgeRouted: 'Auto route', autoRouteBadgeDirect: 'Standalone',
+      autoRoutePreviewSummary: 'DSH model group preview: {total} entries ({routed} auto-routed, {direct} standalone)',
+      autoRouteDraftHint: 'You have unsaved model list edits. Click “Save and sync” below to write newly ticked models to DSH.',
       contextWindowLimit: 'Model context limit', contextWindowLimitHint: 'Caps model context windows and syncs the same limit to the DSH model catalog. Smaller or unknown values stay unchanged, and originals are preserved if raised or disabled. Saves and syncs immediately.',
       contextLimitUnlimited: 'Unlimited', contextLimit200K: '200K', contextLimit500K: '500K', contextLimit1M: '1M', contextLimitCustom: 'Custom',
       contextLimitCustomInput: 'Custom context limit', contextLimitCustomHint: 'Enter a number in K; press Enter or blur to save',
@@ -187,7 +233,7 @@ window.__ModuleLoader__.load({
       closeOnExitHint: 'Ends local Magpie; disabling or updating the plugin does not.',
       sidebarLabel: 'Magpie', sidebarEntry: 'Sidebar entry', sidebarAuto: 'Auto', sidebarAlways: 'Show', sidebarNever: 'Hide',
       sidebarEntryHint: 'The Magpie entry next to Plugins in the sidebar. Auto: shown while the list is empty, hidden once models are saved.',
-      tabModels: 'Models', tabChannels: 'Channels', tabSwitches: 'Switches', tabConnection: 'Connection', tabWebSearch: 'Web search', tabPreferences: 'Preferences', tabUpdates: 'Updates',
+      tabModels: 'Models', tabAutoRoute: 'Auto route', tabChannels: 'Channels', tabSwitches: 'Switches', tabConnection: 'Connection', tabWebSearch: 'Web search', tabPreferences: 'Preferences', tabUpdates: 'Updates',
       webSearchHint: 'Uses the saved gateway under Connection. Magpie manages rotation and search source priority.',
       webSearchActive: 'DSH uses Magpie for web search.', webSearchInactive: 'Switch DSH web search to Magpie here.',
       webSearchUnsupported: 'This DSH host has no native search provider registry.', webSearchReadOnly: 'DSH search settings are currently read-only.',
@@ -267,7 +313,7 @@ window.__ModuleLoader__.load({
     };
     // 排序后各行滑到新位置的时长；拖动中让位的过渡写在样式里，两者保持一致。
     const REORDER_MS = 200;
-    const TABS = [['models', 'tabModels'], ['channels', 'tabChannels'], ['switches', 'tabSwitches'], ['connection', 'tabConnection'], ['webSearch', 'tabWebSearch'], ['preferences', 'tabPreferences'], ['updates', 'tabUpdates']];
+    const TABS = [['models', 'tabModels'], ['autoRoute', 'tabAutoRoute'], ['channels', 'tabChannels'], ['switches', 'tabSwitches'], ['connection', 'tabConnection'], ['webSearch', 'tabWebSearch'], ['preferences', 'tabPreferences'], ['updates', 'tabUpdates']];
     // 卡片在插件设置和侧栏页面各自挂载；读取或保存后经此通知侧栏按已保存的配置重新判断入口。
     const savedConfig = { value: undefined, listeners: new Set() };
     function publishConfig(config) {
@@ -411,6 +457,23 @@ window.__ModuleLoader__.load({
       .dsm-mp .model-badges{display:flex;gap:6px;margin-left:auto;flex:none}.dsm-mp .badge{padding:0 6px;border-radius:4px;background:var(--mp-fill);color:var(--mp-muted);font-size:11px;line-height:18px;white-space:nowrap}
       .dsm-mp .model-actions{display:flex;gap:4px;flex:none;margin-left:auto}.dsm-mp .model-badges+.model-actions{margin-left:4px}.dsm-mp .model-actions button{padding:2px 8px;border-color:transparent;font-size:12px}
       .dsm-mp .model-details{padding:0 12px 12px;min-width:0}.dsm-mp .model-details[hidden]{display:none}.dsm-mp .model-details label:not(.field){display:flex;align-items:center;gap:8px;align-self:end;padding-bottom:7px}
+      .dsm-mp .route-list{margin-top:6px;display:flex;flex-direction:column;gap:2px}
+      .dsm-mp .route-item{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;transition:background-color .15s ease}
+      .dsm-mp .route-item:hover{background:var(--mp-fill)}.dsm-mp .route-item input[type=checkbox]{margin:0;flex:none}
+      .dsm-mp .route-item-text{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+      .dsm-mp .route-item-title{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500}
+      .dsm-mp .route-item-title code{color:var(--mp-muted);font-size:11px;font-weight:400}
+      .dsm-mp .route-badges{display:flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+      .dsm-mp .badge.routed{background:color-mix(in srgb,var(--mp-accent) 14%,transparent);color:var(--mp-accent)}
+      .dsm-mp .route-preview{margin-top:16px;padding-top:12px;border-top:1px solid var(--mp-border-soft);interpolate-size:allow-keywords}
+      .dsm-mp .route-preview summary{cursor:pointer;color:var(--mp-muted);font-size:12px;font-weight:500}.dsm-mp .route-preview summary:hover{color:var(--mp-fg)}
+      .dsm-mp .route-preview::details-content{block-size:0;overflow:hidden;transition:block-size .25s var(--mp-ease),content-visibility .25s allow-discrete}
+      .dsm-mp .route-preview[open]::details-content{block-size:auto}
+      .dsm-mp .route-preview-list{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+      .dsm-mp .route-preview-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 8px;border-radius:6px;background:var(--mp-fill);font-size:12px}
+      .dsm-mp .route-preview-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .dsm-mp .route-preview-meta{display:flex;align-items:center;gap:6px;flex:none;color:var(--mp-muted)}
+      .dsm-mp .route-rules{margin-top:14px}
       .dsm-mp .backend+.plugin-update{margin-top:22px;padding-top:18px;border-top:1px solid var(--mp-border)}.dsm-mp .block h4{font-size:14px;font-weight:600}
       .dsm-mp .versions{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;color:var(--mp-muted)}.dsm-mp .versions strong{color:var(--mp-fg);font-weight:500}
       .dsm-mp .backend .bar{margin-top:12px}.dsm-mp .backend-path{overflow-wrap:anywhere}.dsm-mp .backend progress{display:block;width:100%;height:6px;margin-top:10px;accent-color:var(--mp-accent)}
@@ -506,7 +569,7 @@ window.__ModuleLoader__.load({
       .dsm-mp .plugin-update details::details-content{block-size:0;overflow:hidden;transition:block-size .25s var(--mp-ease),content-visibility .25s allow-discrete}
       .dsm-mp .plugin-update details[open]::details-content{block-size:auto}
       /* 系统开了"减少动态效果"：动画与过渡全部关掉，状态仍靠颜色与文字表达；排序的 FLIP 在脚本里读同一个媒体查询。 */
-      @media (prefers-reduced-motion:reduce){.dsm-mp,.dsm-mp *,.dsm-mp *::before,.dsm-mp *::after,.dsm-mp details::details-content{animation:none!important;transition:none!important}}
+      @media (prefers-reduced-motion:reduce){.dsm-mp,.dsm-mp *,.dsm-mp *::before,.dsm-mp *::after,.dsm-mp details::details-content,.dsm-mp .route-preview::details-content{animation:none!important;transition:none!important}}
     `;
 
     async function request(body) {
@@ -559,12 +622,177 @@ window.__ModuleLoader__.load({
         .replace(/([-\s_(])([a-z])/g, (_match, separator, letter) => separator + letter.toUpperCase()).trim();
     }
     // 简称由服务端统一提供；本地派生名称让编辑 ID / 名称时立即预览，不改写手工输入。
-    function displayModelName(row, providers = {}) {
+    function modelNameParts(row, providers = {}) {
       const name = normalizeDisplayName(row.name || row.id || '');
       const provider = row.id?.includes('/') ? row.id.split('/')[0] : '';
       const supplier = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
-      return !supplier || name.toLowerCase() === supplier.toLowerCase() || name.toLowerCase().endsWith(` ${supplier.toLowerCase()}`)
-        ? name : `${name} ${supplier}`;
+      if (!supplier) return { base: name, suffix: '' };
+      const lower = name.toLowerCase(), tag = supplier.toLowerCase();
+      if (lower === tag) return { base: '', suffix: supplier };
+      if (lower.endsWith(` ${tag}`)) return { base: name.slice(0, name.length - supplier.length - 1), suffix: supplier };
+      return { base: name, suffix: supplier };
+    }
+    function displayModelName(row, providers = {}) {
+      const { base, suffix } = modelNameParts(row, providers);
+      return base ? (suffix ? `${base} ${suffix}` : base) : suffix;
+    }
+    function withoutFreeLabel(name) {
+      return name.replace(/(?:[\s_-]+|\s*[（(])free[)）]?(?=$|\s*[（(]max[)）]$)/gi, '').trim();
+    }
+    function dshModelName(row, providers = {}) {
+      const { base, suffix } = modelNameParts(row, providers);
+      return [withoutFreeLabel(base).replace(/\s+/g, '-'), suffix].filter(Boolean).join(' ');
+    }
+    function modelProvider(row) {
+      const id = String(row?.id ?? '');
+      const slash = id.indexOf('/');
+      return slash > 0 ? id.slice(0, slash) : '';
+    }
+    function providerLabel(provider, providers = {}) {
+      if (!provider) return '';
+      if (Object.hasOwn(providers, provider)) return providers[provider];
+      return provider.replace(/(^|[-\s_(])([a-z])/g, (_match, separator, letter) => separator + letter.toUpperCase());
+    }
+    // 与服务端 lib/auto-route.js 保持一致的同款分组规则，供「按模型路由」和 DSH 预览在草稿态实时计算。
+    const AUTO_PREFIX = 'auto:';
+    const MODEL_VERSION_SUFFIX = /-(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
+    const MODEL_TIER_SUFFIX = /(?<=[a-z0-9])[-_]?(free|std)$/i;
+    const MODEL_PREVIEW_SUFFIX = /[-_\s]*[(（]?\s*(preview|预览版)\s*[)）]?$/i;
+    const MODEL_PREVIEW_MARKER = /(?:^|[-_\s(（])(?:preview|预览版)(?=$|[-_\s)）])/i;
+    const MODEL_TIER_MARKER = /\s*[(（]\s*max\s*[)）]$/i;
+    const VERSIONLESS_MODEL_NAMES = new Set(['seed-evolving']);
+    const MODEL_AUTO_MARKER = /[-_\s]+auto(?=[-_\s]+max$|$)/i;
+    const MODEL_NAME_ALIASES = new Map([['豆包-2.1-pro', 'Seed-2.1-Pro'], ['doubao-seed-2.1-pro', 'Seed-2.1-Pro']]);
+    function autoBareId(row) { return String(row.id ?? '').replace(/^.*\//, ''); }
+    function autoIsPreview(row) {
+      return MODEL_PREVIEW_MARKER.test(autoBareId(row).replace(/^auto:/, '')) || MODEL_PREVIEW_MARKER.test(row.name ?? '');
+    }
+    function autoRouteKey(id) {
+      let text = String(id ?? '').trim();
+      if (text.startsWith(AUTO_PREFIX)) text = text.slice(AUTO_PREFIX.length);
+      const slash = text.indexOf('/');
+      if (slash >= 0) text = text.slice(slash + 1);
+      return text.toLowerCase().replace(MODEL_VERSION_SUFFIX, '').replace(MODEL_TIER_SUFFIX, '')
+        .replace(MODEL_PREVIEW_SUFFIX, '-preview').replace(MODEL_AUTO_MARKER, '');
+    }
+    function autoBaseName(row) {
+      const name = modelNameParts(row, {}).base.replace(MODEL_TIER_MARKER, '').trim();
+      const text = name.includes('/') ? autoBareId(row) : name;
+      const base = /[a-z0-9]/i.test(text) ? text : autoBareId(row);
+      let clean = base.replace(MODEL_AUTO_MARKER, '').replace(MODEL_PREVIEW_SUFFIX, '-Preview');
+      if (autoIsPreview(row) && !MODEL_PREVIEW_MARKER.test(clean)) clean += '-Preview';
+      return MODEL_NAME_ALIASES.get(clean.toLowerCase().replace(/[\s_]+/g, '-')) ?? clean;
+    }
+    function autoEntrySlug(row) {
+      return autoBaseName(row).toLowerCase().replace(/[\s_]+/g, '-').replace(MODEL_VERSION_SUFFIX, '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+    }
+    function autoNameKey(row) {
+      const text = autoEntrySlug(row).replace(MODEL_TIER_SUFFIX, '').replace(MODEL_PREVIEW_SUFFIX, '-preview');
+      return /\d/.test(text) || VERSIONLESS_MODEL_NAMES.has(text) ? text : '';
+    }
+    function groupAutoRouteModels(rows, serverGroups = []) {
+      const positions = new Map(rows.map((row, index) => [row, index]));
+      const serverIds = new Map();
+      for (const group of serverGroups ?? []) {
+        const key = JSON.stringify((group.members ?? []).map((member) => member.id).sort());
+        if (key && !serverIds.has(key)) serverIds.set(key, group.id);
+      }
+      const groups = [];
+      const root = (group) => group?.parent ? root(group.parent) : group;
+      const byKey = new Map();
+      for (const row of rows) {
+        if (row.enabled === false || !row.id?.trim()) continue;
+        const variant = autoIsPreview(row) ? 'preview:' : 'stable:';
+        const keys = [autoRouteKey(row.id), autoNameKey(row)].filter(Boolean).map((key) => variant + key);
+        const matches = [...new Set(keys.map((key) => root(byKey.get(key))).filter(Boolean))];
+        let group = matches.toSorted((a, b) => a.order - b.order)[0];
+        if (!group) { group = { members: [], order: groups.length }; groups.push(group); }
+        for (const other of matches) if (other !== group) { group.members.push(...other.members); other.parent = group; }
+        group.members.push(row);
+        for (const key of keys) if (!byKey.has(key)) byKey.set(key, group);
+      }
+      const described = groups.filter((group) => !group.parent).map(({ members }) => {
+        members.sort((a, b) => positions.get(a) - positions.get(b));
+        const counts = new Map();
+        for (const row of members) {
+          const slug = autoEntrySlug(row);
+          counts.set(slug, (counts.get(slug) ?? 0) + 1);
+        }
+        let slug = '', seen = 0;
+        for (const [candidate, count] of counts) if (count > seen) { slug = candidate; seen = count; }
+        slug ||= autoRouteKey(members[0].id);
+        const same = members.filter((row) => autoEntrySlug(row) === slug);
+        const clean = same.find((row) => !MODEL_VERSION_SUFFIX.test(autoBaseName(row))) ?? same[0];
+        return { members, slug, baseName: autoBaseName(clean).replace(/\s+/g, '-'), firstIndex: positions.get(members[0]) };
+      });
+      const slugCounts = new Map();
+      for (const { slug } of described) slugCounts.set(slug, (slugCounts.get(slug) ?? 0) + 1);
+      const slugOrdinals = new Map(), used = new Set();
+      return described.map(({ members, slug, baseName, firstIndex }) => {
+        const ordinal = (slugOrdinals.get(slug) ?? 0) + 1;
+        slugOrdinals.set(slug, ordinal);
+        const memberKey = JSON.stringify(members.map((row) => row.id).sort());
+        let id = `${AUTO_PREFIX}${slug}`, tag = '';
+        if (slugCounts.get(slug) > 1) {
+          id = serverIds.get(memberKey) ?? `${AUTO_PREFIX}${slug}-${ordinal}`;
+          if (ordinal > 1) tag = ` ${ordinal}`;
+        }
+        const base = id;
+        for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+        used.add(id);
+        const name = withoutFreeLabel(normalizeDisplayName(`${baseName}${tag}`));
+        return { id, name, members, firstIndex };
+      });
+    }
+    function planAutoRoutePreview(config, providers = {}, serverGroups = []) {
+      const rows = config.models ?? [];
+      const positions = new Map(rows.map((row, index) => [row, index]));
+      const enabled = rows.filter((row) => row.enabled && row.id?.trim());
+      const mode = config.autoRouteMode ?? (config.autoRoute ? 'all' : 'off');
+      const allGroups = groupAutoRouteModels(rows, serverGroups);
+      const uniqueChannels = (members) => [...new Set(members.map((row) => providerLabel(modelProvider(row), providers)).filter(Boolean))];
+      if (mode === 'off') {
+        const entries = enabled.map((row) => ({ id: row.id, name: dshModelName(row, providers), routed: false, channels: uniqueChannels([row]) }));
+        return { mode, allGroups, entries, routedCount: 0, directCount: entries.length };
+      }
+      if (mode === 'all') {
+        const entries = allGroups.map((group) => ({ id: group.id, name: group.name, routed: true, channels: uniqueChannels(group.members), count: group.members.length }));
+        return { mode, allGroups, entries, routedCount: entries.length, directCount: 0 };
+      }
+      if (mode === 'channel') {
+        const selected = new Set(config.autoRouteChannels ?? []);
+        const exclude = config.autoRouteChannelFilter === 'exclude';
+        const routedRows = [], directRows = [];
+        for (const row of enabled) {
+          const provider = modelProvider(row);
+          const routed = provider ? (exclude ? !selected.has(provider) : selected.has(provider)) : exclude;
+          (routed ? routedRows : directRows).push(row);
+        }
+        const grouped = groupAutoRouteModels(routedRows, serverGroups);
+        const items = [
+          ...grouped.map((group) => ({ pos: positions.get(group.members[0]), entry: { id: group.id, name: group.name, routed: true, channels: uniqueChannels(group.members), count: group.members.length } })),
+          ...directRows.map((row) => ({ pos: positions.get(row), entry: { id: row.id, name: dshModelName(row, providers), routed: false, channels: uniqueChannels([row]) } })),
+        ].sort((a, b) => a.pos - b.pos);
+        return { mode, allGroups, entries: items.map((item) => item.entry), routedCount: grouped.length, directCount: directRows.length };
+      }
+      const selected = new Set(config.autoRouteModels ?? []);
+      const exclude = config.autoRouteModelFilter === 'exclude';
+      const items = [];
+      let routedCount = 0, directCount = 0;
+      for (const group of allGroups) {
+        const routed = exclude ? !selected.has(group.id) : selected.has(group.id);
+        if (routed) {
+          routedCount++;
+          items.push({ pos: positions.get(group.members[0]), entry: { id: group.id, name: group.name, routed: true, channels: uniqueChannels(group.members), count: group.members.length } });
+        } else {
+          for (const member of group.members) {
+            directCount++;
+            items.push({ pos: positions.get(member), entry: { id: member.id, name: dshModelName(member, providers), routed: false, channels: uniqueChannels([member]) } });
+          }
+        }
+      }
+      items.sort((a, b) => a.pos - b.pos);
+      return { mode, allGroups, entries: items.map((item) => item.entry), routedCount, directCount };
     }
     const modelCollator = new Intl.Collator(['zh-CN', 'en'], { numeric: true, sensitivity: 'base' });
     const compareModelText = (a, b) => a && b ? modelCollator.compare(a, b) : a ? -1 : b ? 1 : 0;
@@ -1083,6 +1311,7 @@ window.__ModuleLoader__.load({
       const tavilyRequest = useRef(0);
       // 追加在现有 hook 之后，避免改动测试里按顺序索引的旧状态槽位。
       const [customContextLimit, setCustomContextLimit] = useState(null);
+      const [routeSearch, setRouteSearch] = useState('');
       const refreshTavily = useCallback(async (fresh = false) => {
         const generation = ++tavilyRequest.current;
         setTavily((old) => ({ ...old, loading: true, error: null }));
@@ -1215,7 +1444,7 @@ window.__ModuleLoader__.load({
       const reload = () => perform(async () => {
         const value = withSavedModels(await request());
         sanitizeCategories(value.config.models, value.providerNames);
-        publishConfig(value.config); setView(value); setDirty(false); setKey(''); setExpanded(new Set()); setCustomContextLimit(null);
+        publishConfig(value.config); setView(value); setDirty(false); setKey(''); setExpanded(new Set()); setCustomContextLimit(null); setRouteSearch('');
       }, 'reload');
       const button = (text, click, extra = {}) => h('button', { type: 'button', disabled: busy, onClick: click, ...extra }, text);
       if (!view) return h('section', { className: 'dsm-mp', ref: showPanelFromTop }, h('header', { className: 'head' }, h('div', { className: 'title' }, h(MagpieGlyph, { size: 20 }), h('h3', null, t('title')))),
@@ -1291,7 +1520,16 @@ window.__ModuleLoader__.load({
       const applyNow = (patch) => perform(async () => {
         const result = await request({ action: 'patch', patch, revision: view.revision });
         publishConfig(result.config);
-        setView((old) => ({ ...withSavedModels(result, old), config: { ...old.config, ...patch } }));
+        const applied = { ...patch };
+        if (Object.hasOwn(patch, 'autoRouteMode') || Object.hasOwn(patch, 'autoRoute')) {
+          applied.autoRouteMode = result.config.autoRouteMode;
+          delete applied.autoRoute;
+        }
+        setView((old) => {
+          const nextConfig = { ...old.config, ...applied };
+          if (Object.hasOwn(applied, 'autoRouteMode')) delete nextConfig.autoRoute;
+          return { ...withSavedModels(result, old), config: nextConfig };
+        });
         if (Object.hasOwn(patch, 'contextWindowLimit')) setCustomContextLimit(null);
         if (result.sync && !result.sync.ok) setNotice({ error: true, text: t('saveFailed', { reason: result.sync.reason }) });
       });
@@ -1311,7 +1549,7 @@ window.__ModuleLoader__.load({
       const syncCatalog = () => perform(async () => {
         const previousIds = new Set((view.savedModels ?? config.models).map((model) => model.id));
         const result = await request({ action: 'sync-catalog', config, revision: view.revision, apiKey: key || undefined });
-        publishConfig(result.config); setView(withSavedModels(result)); setDirty(false); setKey(''); setSearch(''); setCategoryFilters({ provider: '', model: '' }); setExpanded(new Set());
+        publishConfig(result.config); setView(withSavedModels(result)); setDirty(false); setKey(''); setSearch(''); setRouteSearch(''); setCategoryFilters({ provider: '', model: '' }); setExpanded(new Set());
         dragSource.current = null; setDrag(null);
         // 兼容尚未返回导入统计的旧后端；比较完整已保存清单，不用筛选后的可见行或模型总数差。
         const added = Number.isSafeInteger(result.catalogChanges?.added) && result.catalogChanges.added >= 0
@@ -1522,6 +1760,164 @@ window.__ModuleLoader__.load({
             h('label', null, h('input', { type: 'checkbox', disabled: busy, checked: model.input.includes('image'), onChange: (e) => updateRow(index, { input: e.target.checked ? ['text', 'image'] : ['text'] }) }), t('vision'))))); }));
 
       const panels = {
+        autoRoute: () => {
+          const routeDisabled = busy || !view.editable;
+          const routeMode = config.autoRouteMode ?? (config.autoRoute ? 'all' : 'off');
+          const channelFilter = config.autoRouteChannelFilter ?? 'include';
+          const selectedChannels = config.autoRouteChannels ?? [];
+          const selectedChannelSet = new Set(selectedChannels);
+          const modelFilter = config.autoRouteModelFilter ?? 'include';
+          const selectedModels = config.autoRouteModels ?? [];
+          const selectedModelSet = new Set(selectedModels);
+          const preview = planAutoRoutePreview(config, view.providerNames, view.autoRouteGroups);
+          const modeHint = {
+            off: t('autoRouteOffHint'), channel: t('autoRouteByChannelHint'),
+            model: t('autoRouteByModelHint'), all: t('autoRouteAllHint'),
+          }[routeMode] ?? t('autoRouteOffHint');
+
+          const parts = [
+            choice(t('autoRouteMode'), modeHint, routeMode, [
+              ['off', t('autoRouteOff')], ['channel', t('autoRouteByChannel')],
+              ['model', t('autoRouteByModel')], ['all', t('autoRouteAll')],
+            ], (autoRouteMode) => applyNow({ autoRouteMode }), routeDisabled),
+          ];
+
+          if (routeMode === 'channel') {
+            const channelMap = new Map();
+            for (const row of rows) {
+              if (!row.enabled || !row.id?.trim()) continue;
+              const provider = modelProvider(row);
+              if (!provider) continue;
+              const existing = channelMap.get(provider);
+              if (existing) existing.count++;
+              else channelMap.set(provider, { id: provider, label: providerLabel(provider, view.providerNames), count: 1 });
+            }
+            for (const id of selectedChannels) {
+              if (!channelMap.has(id)) channelMap.set(id, { id, label: providerLabel(id, view.providerNames), count: 0 });
+            }
+            const channelItems = [...channelMap.values()].sort((a, b) => Number(a.count === 0) - Number(b.count === 0)
+              || compareModelText(a.label, b.label) || a.id.localeCompare(b.id));
+            const activeChannels = channelItems.filter((item) => item.count > 0);
+            const checkedActive = activeChannels.filter((item) => selectedChannelSet.has(item.id)).length;
+            const toggleChannel = (id, checked) => {
+              const next = checked
+                ? (selectedChannelSet.has(id) ? selectedChannels : [...selectedChannels, id])
+                : selectedChannels.filter((item) => item !== id);
+              return applyNow({ autoRouteChannels: next });
+            };
+            const selectAllChannels = (checked) => {
+              const next = checked
+                ? [...new Set([...selectedChannels, ...activeChannels.map((item) => item.id)])]
+                : [];
+              if (next.length === selectedChannels.length && next.every((id, i) => id === selectedChannels[i])) return;
+              return applyNow({ autoRouteChannels: next });
+            };
+            parts.push(
+              choice(t('autoRouteChannelFilter'), t(channelFilter === 'exclude' ? 'autoRouteChannelExcludeHint' : 'autoRouteChannelIncludeHint'),
+                channelFilter, [['include', t('autoRouteChannelInclude')], ['exclude', t('autoRouteChannelExclude')]],
+                (autoRouteChannelFilter) => applyNow({ autoRouteChannelFilter }), routeDisabled),
+              h('div', { className: 'list-head' },
+                h('span', { className: 'count' }, channelFilter === 'exclude'
+                  ? t('autoRouteChannelExcludeCount', { selected: checkedActive, total: activeChannels.length, routed: activeChannels.length - checkedActive })
+                  : t('autoRouteChannelIncludeCount', { selected: checkedActive, total: activeChannels.length })),
+                h('div', { className: 'list-actions' },
+                  button(t('all'), () => selectAllChannels(true), { className: 'ghost', disabled: routeDisabled || !activeChannels.length }),
+                  button(t('none'), () => selectAllChannels(false), { className: 'ghost', disabled: routeDisabled || !selectedChannels.length }))),
+              !channelItems.length
+                ? h('p', { className: 'empty' }, t('autoRouteChannelsEmpty'))
+                : h('div', { className: 'route-list' }, ...channelItems.map((item) => {
+                  const checked = selectedChannelSet.has(item.id);
+                  const routed = channelFilter === 'exclude' ? !checked : checked;
+                  return h('label', { key: item.id, className: 'route-item' },
+                    h('input', { type: 'checkbox', checked, disabled: routeDisabled, 'aria-label': item.label, onChange: (e) => toggleChannel(item.id, e.target.checked) }),
+                    h('span', { className: 'route-item-text' },
+                      h('span', { className: 'route-item-title' }, item.label,
+                        item.label.toLowerCase() !== item.id.toLowerCase() ? h('code', null, item.id) : null)),
+                    h('span', { className: 'route-badges' },
+                      h('span', { className: 'badge' }, item.count > 0 ? t('autoRouteModelCount', { count: item.count }) : t('autoRouteNoEnabledModels')),
+                      item.count > 0 ? h('span', { className: `badge${routed ? ' routed' : ''}` }, t(routed ? 'autoRouteBadgeRouted' : 'autoRouteBadgeDirect')) : null));
+                })),
+            );
+          }
+
+          if (routeMode === 'model') {
+            const activeIds = new Set(preview.allGroups.map((group) => group.id));
+            const modelItems = [
+              ...preview.allGroups.map((group) => ({
+                id: group.id, name: group.name, count: group.members.length, stale: false,
+                channels: [...new Set(group.members.map((member) => providerLabel(modelProvider(member), view.providerNames)).filter(Boolean))],
+              })),
+              ...selectedModels.filter((id) => !activeIds.has(id)).map((id) => ({
+                id, name: id.replace(/^auto:/, ''), count: 0, stale: true, channels: [],
+              })),
+            ];
+            const query = routeSearch.trim().toLowerCase();
+            const visibleModelItems = query
+              ? modelItems.filter((item) => `${item.name} ${item.id} ${item.channels.join(' ')}`.toLowerCase().includes(query))
+              : modelItems;
+            const activeModels = modelItems.filter((item) => !item.stale);
+            const checkedActive = activeModels.filter((item) => selectedModelSet.has(item.id)).length;
+            const toggleModel = (id, checked) => {
+              const next = checked
+                ? (selectedModelSet.has(id) ? selectedModels : [...selectedModels, id])
+                : selectedModels.filter((item) => item !== id);
+              return applyNow({ autoRouteModels: next });
+            };
+            const selectVisibleRouteModels = (checked) => {
+              const visibleIds = new Set(visibleModelItems.filter((item) => checked ? !item.stale : true).map((item) => item.id));
+              const next = checked
+                ? [...new Set([...selectedModels, ...visibleIds])]
+                : (query ? selectedModels.filter((id) => !visibleIds.has(id)) : []);
+              if (next.length === selectedModels.length && next.every((id, i) => id === selectedModels[i])) return;
+              return applyNow({ autoRouteModels: next });
+            };
+            parts.push(
+              choice(t('autoRouteModelFilter'), t(modelFilter === 'exclude' ? 'autoRouteModelExcludeHint' : 'autoRouteModelIncludeHint'),
+                modelFilter, [['include', t('autoRouteModelInclude')], ['exclude', t('autoRouteModelExclude')]],
+                (autoRouteModelFilter) => applyNow({ autoRouteModelFilter }), routeDisabled),
+              modelItems.length ? h('div', { className: 'toolbar' },
+                h('input', { className: 'search', type: 'search', placeholder: t('autoRouteModelSearch'), 'aria-label': t('autoRouteModelSearch'), value: routeSearch, onChange: (e) => setRouteSearch(e.target.value) })) : null,
+              h('div', { className: 'list-head' },
+                h('span', { className: 'count' }, modelFilter === 'exclude'
+                  ? t('autoRouteModelExcludeCount', { selected: checkedActive, total: activeModels.length, routed: activeModels.length - checkedActive })
+                  : t('autoRouteModelIncludeCount', { selected: checkedActive, total: activeModels.length })),
+                h('div', { className: 'list-actions' },
+                  button(t('all'), () => selectVisibleRouteModels(true), { className: 'ghost', disabled: routeDisabled || !visibleModelItems.some((item) => !item.stale) }),
+                  button(t('none'), () => selectVisibleRouteModels(false), { className: 'ghost', disabled: routeDisabled || !selectedModels.length }))),
+              !modelItems.length
+                ? h('p', { className: 'empty' }, t('autoRouteModelsEmpty'))
+                : !visibleModelItems.length
+                  ? h('p', { className: 'empty' }, t('noMatch'))
+                  : h('div', { className: 'route-list' }, ...visibleModelItems.map((item) => {
+                    const checked = selectedModelSet.has(item.id);
+                    const routed = modelFilter === 'exclude' ? !checked : checked;
+                    return h('label', { key: item.id, className: 'route-item', title: item.id },
+                      h('input', { type: 'checkbox', checked, disabled: routeDisabled, 'aria-label': item.name, onChange: (e) => toggleModel(item.id, e.target.checked) }),
+                      h('span', { className: 'route-item-text' },
+                        h('span', { className: 'route-item-title' }, item.name),
+                        h('span', { className: 'row-hint' }, item.stale ? t('autoRouteNotEnabled') : item.channels.join(' · ') || item.id)),
+                      h('span', { className: 'route-badges' },
+                        !item.stale ? h('span', { className: 'badge' }, t('autoRouteExitCount', { count: item.count })) : null,
+                        !item.stale ? h('span', { className: `badge${routed ? ' routed' : ''}` }, t(routed ? 'autoRouteBadgeRouted' : 'autoRouteBadgeDirect')) : null));
+                  })),
+            );
+          }
+
+          if (preview.entries.length) {
+            parts.push(
+              h('details', { className: 'route-preview' },
+                h('summary', null, t('autoRoutePreviewSummary', { total: preview.entries.length, routed: preview.routedCount, direct: preview.directCount })),
+                h('div', { className: 'route-preview-list' }, ...preview.entries.map((entry) => h('div', { key: entry.id, className: 'route-preview-item' },
+                  h('span', { className: 'route-preview-name', title: entry.id }, entry.name),
+                  h('span', { className: 'route-preview-meta' },
+                    entry.routed && entry.channels.length ? h('span', null, entry.channels.join(' · ')) : null,
+                    h('span', { className: `badge${entry.routed ? ' routed' : ''}` }, t(entry.routed ? 'autoRouteBadgeRouted' : 'autoRouteBadgeDirect'))))))),
+            );
+          }
+          if (dirty) parts.push(h('p', { className: 'hint' }, t('autoRouteDraftHint')));
+          parts.push(h('p', { className: 'hint route-rules' }, t('autoRouteRulesHint')));
+          return parts;
+        },
         channels: () => [
           h('div', { className: 'bar spread' }, h('strong', null, t('channelsTitle')),
             button(t('channelRefresh'), refreshChannels, { 'aria-busy': modelBusy === 'channel-status' })),
@@ -1591,7 +1987,6 @@ window.__ModuleLoader__.load({
               }, t('contextLimitCustom')));
           return [
             toggle(t('sync'), t('syncHint'), config.syncEnabled, (syncEnabled) => applyNow({ syncEnabled }), contextDisabled),
-            toggle(t('autoRoute'), t('autoRouteHint'), config.autoRoute, (autoRoute) => applyNow({ autoRoute }), contextDisabled),
             row(t('contextWindowLimit'), t('contextWindowLimitHint'), contextLimitControl),
             choice(t('hideSmallContext'), t('hideSmallContextHint'), config.hideSmallContext ? config.smallContextLimit : 0,
               [[0, t('contextFilterOff')], [200_000, t('contextFilter200K')], [500_000, t('contextFilter500K')]],
@@ -1920,6 +2315,6 @@ window.__ModuleLoader__.load({
       openInSidebar = registerSidebar(ctx, t, pluginUpdater);
     }
     // remote 只为官方插件管理器与它的事件；pluginManager 由 connectPluginManager 动态接上，旧宿主没有它也能加载。
-    return { name: 'dsh-magpie-client', inject: ['slots', 'locale', 'remote'], apply, ModelsCard, MagpiePage, MagpieGlyph, sidebarVisible, getPageView, setPageView, moveModel, displayModelName, sortModelIndexes, modelFamilyName, categoryOptions, renderUpdateSection, createPluginUpdater, connectPluginManager, zh, en };
+    return { name: 'dsh-magpie-client', inject: ['slots', 'locale', 'remote'], apply, ModelsCard, MagpiePage, MagpieGlyph, sidebarVisible, getPageView, setPageView, moveModel, displayModelName, sortModelIndexes, modelFamilyName, categoryOptions, groupAutoRouteModels, planAutoRoutePreview, renderUpdateSection, createPluginUpdater, connectPluginManager, zh, en };
   },
 });

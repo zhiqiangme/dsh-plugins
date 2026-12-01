@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { isAutoRouteEnabled } from './config.js';
 import { AUTO_PREFIX, planAutoRoute, ROUTER_BASE_PATH } from './auto-route.js';
 import { credential, modelEntries } from './models.js';
 import { prepareErrorResponse, prepareJSON, prepareSSE } from './router-stream.js';
@@ -78,7 +79,7 @@ export function createMagpieRouter({ current, credentials, env = process.env, fe
       let reservation, turn;
       try {
         const config = current();
-        if (stopped || !config.enabled || !config.syncEnabled || !config.autoRoute) return reply(res, 503, '自动路由未启用');
+        if (stopped || !config.enabled || !config.syncEnabled || !isAutoRouteEnabled(config)) return reply(res, 503, '自动路由未启用');
         const rawSession = req.headers[SESSION_HEADER];
         const session = typeof rawSession === 'string' && /^[a-f0-9]{64}$/.test(rawSession) ? rawSession : undefined;
         const title = req.headers[PURPOSE_HEADER] === 'session-title';
@@ -110,6 +111,27 @@ export function createMagpieRouter({ current, credentials, env = process.env, fe
         catch { return reply(res, 400, '请求体不是合法 JSON'); }
         if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.model !== 'string') return reply(res, 400, '请求体必须包含模型 ID');
         const planned = planAutoRoute(config);
+        // 按渠道或按模型路由时，未加入自动路由的模型按直连条目原样透传给 Magpie，不参与渠道顺序、失败后移或余额停用。
+        if (planned.direct.has(body.model)) {
+          const upstream = await fetchImpl(`${config.baseURL}/v1/${endpoint}`, {
+            method: 'POST', signal: controller.signal, redirect: 'error',
+            headers: {
+              'content-type': 'application/json', authorization: `Bearer ${key}`,
+              ...(config.api === 'anthropic-messages' ? {
+                'x-api-key': key, 'anthropic-version': req.headers['anthropic-version'] ?? '2023-06-01',
+                ...(req.headers['anthropic-beta'] ? { 'anthropic-beta': req.headers['anthropic-beta'] } : {}),
+              } : {}),
+              'user-agent': 'deepseek-harness/dsh-magpie-router',
+            },
+            body: JSON.stringify(body),
+          });
+          if (controller.signal.aborted) { await upstream.body?.cancel().catch(() => undefined); return; }
+          res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' });
+          res.flushHeaders();
+          if (upstream.body) await pipeline(Readable.fromWeb(upstream.body), res, { signal: controller.signal });
+          else res.end();
+          return;
+        }
         const listed = body.model.startsWith(AUTO_PREFIX) ? planned.routes.get(body.model) ?? [] : config.models.filter((row) => row.enabled && row.id === body.model);
         if (!listed.length) return reply(res, 404, '这个模型没有已勾选的出口，请刷新模型清单');
         const image = requestHasImage(body);

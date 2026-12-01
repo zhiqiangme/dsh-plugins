@@ -40,7 +40,7 @@ async function setup(t, options = {}) {
   await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   let config = resolveConfig({
     syncEnabled: true, autoRoute: true, api: options.api ?? 'openai-completions',
-    baseURL: `http://127.0.0.1:${upstream.address().port}`, models: options.models ?? TWO_ROUTES,
+    baseURL: `http://127.0.0.1:${upstream.address().port}`, models: options.models ?? TWO_ROUTES, ...options.config,
   });
   const clock = { now: Date.now() };
   const credentials = { resolve: async () => ({ value: 'secret' }) };
@@ -719,4 +719,59 @@ test('关闭自动路由或同步后不再接受调用', async (t) => {
   setConfig({ syncEnabled: true, autoRoute: false, baseURL: 'http://127.0.0.1:3425', models: TWO_ROUTES });
   assert.equal((await send(ask())).status, 503);
   assert.equal(calls.length, 0);
+});
+
+test('按渠道路由只轮换所选渠道，排除渠道直连透传且不影响自动路由状态', async (t) => {
+  const models = [
+    { id: 'a/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'b/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'c/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+  ];
+  let failAB = false, cStatus = 200, cBody = '{"model":"c/deepseek-v4.1-flash"}';
+  const { calls, send, router } = await setup(t, {
+    models,
+    config: { autoRoute: undefined, autoRouteMode: 'channel', autoRouteChannelFilter: 'include', autoRouteChannels: ['a', 'b'] },
+    upstream: (_req, res, body) => {
+      if (body.model === 'c/deepseek-v4.1-flash') { res.writeHead(cStatus, { 'content-type': 'application/json' }); return res.end(cBody); }
+      if (body.model === 'a/deepseek-v4.1-flash' || failAB) { res.writeHead(503); return res.end('{}'); }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ model: body.model }));
+    },
+  });
+  // A 失败只切到 B，不会跨到被排除的 C。
+  assert.equal((await (await send(ask())).json()).model, 'b/deepseek-v4.1-flash');
+  assert.deepEqual(calls.map((c) => c.body.model), ['a/deepseek-v4.1-flash', 'b/deepseek-v4.1-flash']);
+  failAB = true;
+  calls.length = 0;
+  assert.equal((await send(ask())).status, 503);
+  assert.deepEqual(calls.map((c) => c.body.model), ['b/deepseek-v4.1-flash', 'a/deepseek-v4.1-flash'], 'AB 全失败也不会借道未选中的 C');
+  // 直接调用单拎出去的 C：原样透传，即便报余额不足也不计入自动路由停用列表。
+  calls.length = 0;
+  assert.equal((await (await send({ ...ask(), model: 'c/deepseek-v4.1-flash' })).json()).model, 'c/deepseek-v4.1-flash');
+  cStatus = 400; cBody = '{"error":{"message":"余额不足"}}';
+  assert.equal((await send({ ...ask(), model: 'c/deepseek-v4.1-flash' })).status, 400);
+  assert.equal(router.channelStatus().blocked.length, 0, '直连透传不污染自动路由的渠道停用记录');
+  cStatus = 200; cBody = '{"model":"c/deepseek-v4.1-flash"}';
+  assert.equal((await send({ ...ask(), model: 'c/deepseek-v4.1-flash' })).status, 200, '后续仍可直接透传给 C');
+});
+
+test('按模型路由排除模型后不提供其 auto 路由，直连模型透传，其余模型继续自动路由', async (t) => {
+  const models = [
+    { id: 'a/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'b/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'a/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    { id: 'b/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+  ];
+  const { calls, send } = await setup(t, {
+    models,
+    config: { autoRoute: undefined, autoRouteMode: 'model', autoRouteModelFilter: 'exclude', autoRouteModels: ['auto:deepseek-v4.1-flash'] },
+    upstream: (_req, res, body) => {
+      if (body.model === 'a/deepseek-v4-pro') { res.writeHead(503); return res.end('{}'); }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ model: body.model }));
+    },
+  });
+  assert.equal((await send({ ...ask(), model: 'auto:deepseek-v4.1-flash' })).status, 404);
+  assert.equal((await (await send({ ...ask(), model: 'a/deepseek-v4.1-flash' })).json()).model, 'a/deepseek-v4.1-flash');
+  assert.equal((await (await send({ ...ask(), model: 'b/deepseek-v4.1-flash' })).json()).model, 'b/deepseek-v4.1-flash');
+  assert.equal((await (await send({ ...ask(), model: 'auto:deepseek-v4-pro' })).json()).model, 'b/deepseek-v4-pro');
+  assert.deepEqual(calls.map((c) => c.body.model), ['a/deepseek-v4.1-flash', 'b/deepseek-v4.1-flash', 'a/deepseek-v4-pro', 'b/deepseek-v4-pro']);
 });

@@ -1,6 +1,7 @@
-import { INSTANT_FIELDS, KEY_REF, LOCAL_KEY, PACKAGE_NAME, PLUGIN_ID, PROVIDER_ID, isLocal, object, resolveConfig, revision } from './config.js';
+import { INSTANT_FIELDS, isAutoRouteEnabled, KEY_REF, LOCAL_KEY, PACKAGE_NAME, PLUGIN_ID, PROVIDER_ID, isLocal, object, resolveConfig, revision } from './config.js';
 import { credential, findEntry, catalogModels, requestGateway, syncModels, LLM_PACKAGE } from './models.js';
-import { PROVIDER_NAMES, keepOrderIndexes, sortModelIndexes } from './names.js';
+import { PROVIDER_NAMES, keepOrderIndexes, normalizeDisplayName, sortModelIndexes, withoutFreeLabel } from './names.js';
+import { modelProvider, planAutoRoute } from './auto-route.js';
 import { MagpieBackend } from './backend.js';
 import { conversationBlock } from './auto-update.js';
 import { createMagpieRouter } from './router.js';
@@ -118,8 +119,16 @@ export class ModelManager {
     const config = this.current();
     const saved = await this.credentials?.resolve?.(KEY_REF);
     const llm = findEntry(this.editor, '@deepseek-ai/dsh-llm-pi-ai');
+    const allGroups = planAutoRoute(config, { all: true });
+    const autoRouteGroups = allGroups.entries.map((entry) => ({
+      id: entry.id,
+      name: withoutFreeLabel(normalizeDisplayName(entry.name)),
+      members: (allGroups.routes.get(entry.id) ?? []).map((row) => ({
+        id: row.id, name: row.name, provider: modelProvider(row),
+      })),
+    }));
     return {
-      ok: true, config, revision: revision(config), lastSync: this.lastSync, providerNames: PROVIDER_NAMES, channelStatus: this.router.channelStatus(), modelRefresh: this.modelRefresh?.status(),
+      ok: true, config, revision: revision(config), lastSync: this.lastSync, providerNames: PROVIDER_NAMES, autoRouteGroups, channelStatus: this.router.channelStatus(), modelRefresh: this.modelRefresh?.status(),
       backend: await this.backend.describe(config.magpiePath), magpieSettings: this.backend.settings?.(), webSearch: this.webSearchStatus(),
       keyConfigured: Boolean(this.env[KEY_REF] || (saved?.value && saved.value !== LOCAL_KEY)),
       keyWritable: !this.env[KEY_REF] && (await this.credentials?.describe?.(KEY_REF))?.writable !== false,
@@ -155,7 +164,10 @@ export class ModelManager {
           return merged;
         }).concat([...incoming.values()]);
         saved = resolveConfig({ ...latest, models });
-        return isDeepStrictEqual(latest, saved) ? raw : { ...object(raw), ...saved };
+        if (isDeepStrictEqual(latest, saved)) return raw;
+        const next = { ...object(raw), ...saved };
+        delete next.autoRoute;
+        return next;
       });
       this.config = saved;
       guard();
@@ -166,7 +178,7 @@ export class ModelManager {
   }
   async sync(config = this.current(), previousConfig = this.lastSyncedConfig) {
     try {
-      if (config.autoRoute) await this.routeReady;
+      if (isAutoRouteEnabled(config)) await this.routeReady;
       // 路由地址优先用 registerPanel 登记的（含旧端口兼容监听）；webServer 已就绪但面板尚未登记时现取。
       const routeOrigin = () => this.routeOrigin ?? hostService(this.ctx, 'webServer', (value) => typeof value?.getOrigin === 'function')?.getOrigin();
       // provider 可能已在引用修复失败时更新，不能用失败后的 ID 反推旧方案。
@@ -200,17 +212,22 @@ export class ModelManager {
     if (!keys.length || keys.some((key) => !INSTANT_FIELDS.includes(key))) throw new Error('只能直接修改开关和下拉设置');
     const entry = findEntry(this.editor, PACKAGE_NAME, PLUGIN_ID);
     if (!entry || typeof this.editor?.edit !== 'function') throw new Error('宿主 configEditor 尚未就绪，无法保存');
+    const normalizedPatch = Object.hasOwn(patch, 'autoRoute') && !Object.hasOwn(patch, 'autoRouteMode') && typeof patch.autoRoute === 'boolean'
+      ? { ...patch, autoRouteMode: patch.autoRoute ? 'all' : 'off' }
+      : patch;
     let config;
     await this.editor.edit(entry, (current) => {
       // 返回的新版本号会用于后续保存，不能让旧草稿借即时开关绕过冲突检查。
       this.assertRevision(expected, resolveConfig(current));
-      config = resolveConfig({ ...resolveConfig(current), ...patch });
-      return { ...object(current), ...config };
+      config = resolveConfig({ ...resolveConfig(current), ...normalizedPatch });
+      const next = { ...object(current), ...config };
+      delete next.autoRoute;
+      return next;
     });
     this.config = config;
     if (patch.autoLightweight === true) this.backend.ensureLightweight?.();
     // 同步开关、自动路由和上下文上限会直接影响写入 DSH 的模型目录，改完立即按已保存清单重写。
-    const sync = keys.some((key) => ['syncEnabled', 'autoRoute', 'contextWindowLimit'].includes(key)) ? await this.sync(config) : undefined;
+    const sync = keys.some((key) => ['syncEnabled', 'autoRoute', 'autoRouteMode', 'autoRouteChannelFilter', 'autoRouteChannels', 'autoRouteModelFilter', 'autoRouteModels', 'contextWindowLimit'].includes(key)) ? await this.sync(config) : undefined;
     // describe 等待期间可能又有其它页面保存；只返回本次锁内写入的配置及版本给草稿续用。
     return { ...await this.describe(), config, revision: revision(config), saved: true, ...(sync ? { sync } : {}) };
   }
@@ -320,8 +337,9 @@ export class ModelManager {
       await this.editor.edit(entry, (raw) => {
         this.assertRevision(body.revision, resolveConfig(raw));
         const next = { ...object(raw), ...config };
-        // 空路径在规范化配置中会被省略，合并时必须主动清除旧的自定义路径。
+        // 空路径和已废弃的旧布尔开关在规范化配置中会被省略，合并时主动清除旧字段。
         if (!config.magpiePath) delete next.magpiePath;
+        delete next.autoRoute;
         return next;
       });
       this.config = config;

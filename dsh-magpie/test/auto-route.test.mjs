@@ -266,3 +266,93 @@ test('单个候选也用模型名做 ID，展示名不带 Auto 或供应商后�
   ]);
   assert.equal(planned.routes.size, 3);
 });
+
+test('不路由模式默认生效，返回全部已勾选的直连条目且不生成 auto 路由', () => {
+  const rows = [
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'trae-cn/other', name: 'Other', enabled: false },
+  ];
+  const cfg = resolveConfig({ models: rows });
+  assert.equal(cfg.autoRouteMode, 'off');
+  const planned = planAutoRoute(cfg);
+  assert.deepEqual(planned.entries.map((row) => row.id), ['workbuddy/deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash']);
+  assert.equal(planned.routes.size, 0);
+  assert.deepEqual([...planned.direct], ['workbuddy/deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash']);
+});
+
+test('按渠道路由支持选择或排除渠道：所选 AB 合并自动路由，C 单独保留且能力互不污染', () => {
+  const rows = [
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxTokens: 128000, input: ['text'], reasoningEfforts: ['low', 'high'] },
+    { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 800000, maxTokens: 64000, input: ['text'], reasoningEfforts: ['low'] },
+    { id: 'trae-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 200000, maxTokens: 16000, input: ['text', 'image'], reasoningEfforts: ['max'] },
+    { id: 'trae-cn/glm-5.3', name: 'GLM-5.3' },
+  ];
+  for (const rule of [
+    { autoRouteChannelFilter: 'include', autoRouteChannels: ['workbuddy', 'qoder-cn'] },
+    { autoRouteChannelFilter: 'exclude', autoRouteChannels: ['trae-cn'] },
+  ]) {
+    const planned = planAutoRoute(resolveConfig({ autoRouteMode: 'channel', ...rule, models: rows }));
+    assert.deepEqual(planned.entries.map((row) => row.id), [
+      'auto:deepseek-v4.1-flash',
+      'trae-cn/deepseek-v4.1-flash',
+      'trae-cn/glm-5.3',
+    ]);
+    assert.deepEqual(planned.routes.get('auto:deepseek-v4.1-flash').map((row) => row.id), [
+      'workbuddy/deepseek-v4.1-flash',
+      'qoder-cn/deepseek-v4.1-flash',
+    ]);
+    assert.deepEqual([...planned.direct], ['trae-cn/deepseek-v4.1-flash', 'trae-cn/glm-5.3']);
+    // 被单拎出去的 C 渠道能力不得影响 AB 合并条目的上下文、输出、图片与思考档位。
+    assert.equal(planned.entries[0].contextWindow, 800000);
+    assert.equal(planned.entries[0].maxTokens, 64000);
+    assert.deepEqual(planned.entries[0].input, ['text']);
+    assert.deepEqual(planned.entries[0].reasoningEfforts, ['low', 'high']);
+  }
+  // 选择模式空列表时全部单独使用；排除模式空列表时全部合并。
+  const emptyInclude = planAutoRoute(resolveConfig({ autoRouteMode: 'channel', autoRouteChannelFilter: 'include', autoRouteChannels: [], models: rows }));
+  assert.equal(emptyInclude.routes.size, 0);
+  assert.equal(emptyInclude.entries.length, 4);
+  const emptyExclude = planAutoRoute(resolveConfig({ autoRouteMode: 'channel', autoRouteChannelFilter: 'exclude', autoRouteChannels: [], models: rows }));
+  assert.deepEqual(emptyExclude.entries.map((row) => row.id), ['auto:deepseek-v4.1-flash', 'auto:glm-5.3']);
+  assert.equal(emptyExclude.direct.size, 0);
+});
+
+test('按模型路由支持选择或排除同款模型组：排除 deepseek v4.1 flash 后拆回三渠道，其余模型继续自动路由', () => {
+  const rows = [
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'qoder-cn/dfmodel', name: 'DeepSeek-Flash' },
+    { id: 'trae-cn/deepseek-v4.1-flash-max', name: 'DeepSeek-V4.1-Flash (Max)' },
+    { id: 'workbuddy/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+    { id: 'qoder-cn/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+    { id: 'workbuddy/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    { id: 'qoder-cn/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+  ];
+  for (const rule of [
+    { autoRouteModelFilter: 'exclude', autoRouteModels: ['auto:deepseek-v4.1-flash'] },
+    { autoRouteModelFilter: 'include', autoRouteModels: ['auto:deepseek-v4-flash', 'auto:deepseek-v4-pro'] },
+  ]) {
+    const planned = planAutoRoute(resolveConfig({ autoRouteMode: 'model', ...rule, models: rows }));
+    assert.deepEqual(planned.entries.map((row) => row.id), [
+      'workbuddy/deepseek-v4.1-flash',
+      'qoder-cn/dfmodel',
+      'trae-cn/deepseek-v4.1-flash-max',
+      'auto:deepseek-v4-flash',
+      'auto:deepseek-v4-pro',
+    ]);
+    assert.deepEqual([...planned.direct], ['workbuddy/deepseek-v4.1-flash', 'qoder-cn/dfmodel', 'trae-cn/deepseek-v4.1-flash-max']);
+    assert.deepEqual(planned.routes.get('auto:deepseek-v4-flash').map((row) => row.id), ['workbuddy/deepseek-v4-flash', 'qoder-cn/deepseek-v4-flash']);
+    assert.deepEqual(planned.routes.get('auto:deepseek-v4-pro').map((row) => row.id), ['workbuddy/deepseek-v4-pro', 'qoder-cn/deepseek-v4-pro']);
+  }
+  // Preview 与正式版可独立选择或排除。
+  const previewRows = [
+    { id: 'a/qwen4-max', name: 'Qwen4-Max' },
+    { id: 'b/qwen4-max', name: 'Qwen4-Max' },
+    { id: 'a/qwen4-max-preview', name: 'Qwen4-Max-Preview' },
+    { id: 'b/qwen4-max-preview', name: 'Qwen4-Max-Preview' },
+  ];
+  const previewOnly = planAutoRoute(resolveConfig({
+    autoRouteMode: 'model', autoRouteModelFilter: 'include', autoRouteModels: ['auto:qwen4-max-preview'], models: previewRows,
+  }));
+  assert.deepEqual(previewOnly.entries.map((row) => row.id), ['a/qwen4-max', 'b/qwen4-max', 'auto:qwen4-max-preview']);
+});

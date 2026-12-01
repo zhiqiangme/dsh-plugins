@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { PROVIDER_ID } from './config.js';
+import { isAutoRouteEnabled, PROVIDER_ID } from './config.js';
 import { ROUTER_BASE_PATH } from './auto-route.js';
 
 export const SESSION_HEADER = 'x-dsh-magpie-session';
@@ -80,7 +80,7 @@ export class ChannelLoad {
 export function registerChannelSessions(ctx, manager) {
   const headersOff = ctx.on?.('llm-pi-ai/request-headers', (request, headers, next) => {
     const result = typeof next === 'function' ? next() : headers;
-    if (request.provider !== PROVIDER_ID || !manager.current().autoRoute) return result;
+    if (request.provider !== PROVIDER_ID || !isAutoRouteEnabled(manager.current())) return result;
     let url;
     try { url = new URL(request.baseURL); } catch { return result; }
     const id = sessionKey(request.sessionId);

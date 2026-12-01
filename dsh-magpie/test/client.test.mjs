@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { resolveConfig } from '../lib/config.js';
-import { PROVIDER_NAMES, sortModelIndexes as serverSort } from '../lib/names.js';
+import { planAutoRoute } from '../lib/auto-route.js';
+import { PROVIDER_NAMES, normalizeDisplayName, sortModelIndexes as serverSort, withoutFreeLabel } from '../lib/names.js';
 import { ModelManager } from '../lib/runtime.js';
 import { clientHarness, button, choose, control, field, nodes } from '../fixtures/client.mjs';
 import { fakeHost } from '../fixtures/host.mjs';
@@ -206,19 +207,23 @@ test('渠道页显示余额不足渠道，刷新与手动恢复即时生效且�
   assert.equal(client.states[0].config.models.length, 1);
 });
 
-test('总开关与屏蔽选项集中在开关页，默认屏蔽低于 500K，模型页只留清单与筛选', () => {
+test('总开关与屏蔽选项集中在开关页，自动路由独立成页且默认不路由，模型页只留清单与筛选', () => {
   const client = clientHarness(view({ models: [{ id: 'a/one' }] }));
-  for (const label of ['同步到 DSH', '自动路由（同款模型合并）', '模型上下文上限', '屏蔽小上下文模型', '屏蔽不支持图片的模型']) {
+  for (const label of ['同步到 DSH', '自动路由模式', '模型上下文上限', '屏蔽小上下文模型', '屏蔽不支持图片的模型']) {
     assert.equal(control(client.render(), label), undefined, `${label} 不在模型页`);
   }
   client.tab('开关');
-  for (const label of ['同步到 DSH', '自动路由（同款模型合并）']) {
-    assert.equal(control(client.render(), label).props.checked, true, `${label} 默认开启`);
-  }
+  assert.equal(control(client.render(), '同步到 DSH').props.checked, true, '同步到 DSH 默认开启');
+  assert.equal(control(client.render(), '自动路由模式'), undefined, '自动路由已单拎成页，不再留在开关页');
   assert.equal(choose(client.render(), '模型上下文上限', '500K').props['aria-checked'], true);
   assert.equal(choose(client.render(), '屏蔽小上下文模型', '低于 500K').props['aria-checked'], true);
   assert.equal(control(client.render(), '屏蔽不支持图片的模型').props.checked, false, '新增图片屏蔽默认关闭');
   assert.equal(button(client.render(), '从 Magpie 同步'), undefined, '同步目录按钮仍留在模型页');
+  client.tab('自动路由');
+  assert.equal(choose(client.render(), '自动路由模式', '不路由').props['aria-checked'], true, '自动路由默认选择不路由');
+  for (const option of ['不路由', '按渠道路由', '按模型路由', '全部路由']) {
+    assert.ok(choose(client.render(), '自动路由模式', option), `自动路由页包含「${option}」选项`);
+  }
 });
 
 test('每日重新获取模型开关位于偏好，改完立即保存并保留未保存草稿，显示后台完成状态', async () => {
@@ -286,25 +291,112 @@ test('开关和选项改完立即保存，只提交该项；未保存的连接�
   assert.deepEqual([calls[5].config.closeOnExit, calls[5].config.autoStart, calls[5].config.autoLightweight, calls[5].config.sidebarEntry, calls[5].config.syncEnabled], [true, false, false, 'always', true]);
 });
 
-test('自动路由开关即时保存，只提交开关并显示同步结果', async () => {
+test('自动路由页支持不路由、按渠道路由、按模型路由与全部路由，即时保存并保留未保存草稿', async () => {
   const calls = [];
-  let saved = resolveConfig({ syncEnabled: true, models: [{ id: 'a/deepseek' }] });
+  let saved = resolveConfig({ syncEnabled: true, models: [
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'trae-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'workbuddy/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+    { id: 'qoder-cn/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+    { id: 'workbuddy/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    { id: 'qoder-cn/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    { id: 'zcode/disabled-model', name: 'Disabled', enabled: false },
+  ] });
   const client = clientHarness(view(saved), async (_url, options) => {
     const body = JSON.parse(options.body); calls.push(body);
     saved = resolveConfig({ ...saved, ...body.patch });
-    return response({ ...view(saved), revision: 'revision-two', sync: { ok: true, count: 1 } });
+    return response({ ...view(saved), revision: `revision-${calls.length + 1}`, sync: { ok: true, count: 5 } });
   });
-  const toggle = () => control(client.render(), '自动路由（同款模型合并）');
-  client.tab('开关');
-  assert.equal(toggle().props.checked, true, '自动路由默认开启');
-  client.tab('模型');
+  // 先在模型页留下未保存草稿，验证自动路由页的即时保存不覆盖模型草稿。
   field(client.render(), '显示名称').props.onChange({ target: { value: '未保存草稿' } });
-  client.tab('开关');
-  await toggle().props.onChange({ target: { checked: false } });
-  assert.deepEqual(calls[0], { action: 'patch', patch: { autoRoute: false }, revision: 'revision-one' });
-  assert.equal(toggle().props.checked, false);
-  assert.equal(client.states[0].config.models[0].name, '未保存草稿', '模型草稿不被即时保存覆盖');
+  const previewNames = () => nodes(client.render(), (n) => n.props.className === 'route-preview-name').map((n) => n.children[0]);
+  const previewBadges = () => nodes(client.render(), (n) => n.props.className === 'route-preview-item')
+    .map((item) => [nodes(item, (n) => n.props.className === 'route-preview-name')[0].children[0], nodes(item, (n) => n.props.className?.includes('badge'))[0].children[0]]);
+
+  client.tab('自动路由');
+  assert.equal(choose(client.render(), '自动路由模式', '不路由').props['aria-checked'], true);
+  assert.equal(previewNames().length, 7, '不路由时 7 个已勾选模型全部单独使用');
+
+  // 1) 按渠道路由：选择 WorkBuddy 和 Qoder，Trae 单拎出去；未勾选模型的 ZCode 不出现在列表。
+  await choose(client.render(), '自动路由模式', '按渠道路由').props.onClick();
+  assert.deepEqual(calls[0], { action: 'patch', patch: { autoRouteMode: 'channel' }, revision: 'revision-one' });
+  assert.equal(choose(client.render(), '渠道筛选方式', '选择渠道').props['aria-checked'], true);
+  assert.equal(control(client.render(), 'ZCode'), undefined, '没有已勾选模型的渠道不干扰列表');
+  await control(client.render(), 'WorkBuddy').props.onChange({ target: { checked: true } });
+  await control(client.render(), 'Qoder').props.onChange({ target: { checked: true } });
+  assert.deepEqual(calls[2].patch, { autoRouteChannels: ['workbuddy', 'qoder-cn'] });
+  assert.deepEqual(previewBadges(), [
+    ['DeepSeek V4.1 Flash', '自动路由'],
+    ['DeepSeek-V4.1-Flash Trae', '单独使用'],
+    ['DeepSeek-V4-Flash', '自动路由'],
+    ['DeepSeek-V4-Pro', '自动路由'],
+  ]);
+  // 切换为排除渠道并勾选 Trae，效果等价。
+  await choose(client.render(), '渠道筛选方式', '排除渠道').props.onClick();
+  await button(client.render(), '取消全选').props.onClick();
+  await control(client.render(), 'Trae').props.onChange({ target: { checked: true } });
+  assert.deepEqual(previewBadges(), [
+    ['DeepSeek V4.1 Flash', '自动路由'],
+    ['DeepSeek-V4.1-Flash Trae', '单独使用'],
+    ['DeepSeek-V4-Flash', '自动路由'],
+    ['DeepSeek-V4-Pro', '自动路由'],
+  ]);
+
+  // 2) 按模型路由：切到排除模型并勾选 DeepSeek V4.1 Flash。
+  // 还原第一个模型的草稿名称以便与示例一致。
+  client.states[0].config.models[0].name = 'DeepSeek V4.1 Flash';
+  await choose(client.render(), '自动路由模式', '按模型路由').props.onClick();
+  await choose(client.render(), '模型筛选方式', '排除模型').props.onClick();
+  await control(client.render(), 'DeepSeek V4.1 Flash').props.onChange({ target: { checked: true } });
+  assert.deepEqual(calls.at(-1).patch, { autoRouteModels: ['auto:deepseek-v4.1-flash'] });
+  assert.deepEqual(previewBadges(), [
+    ['DeepSeek-V4.1-Flash WorkBuddy', '单独使用'],
+    ['DeepSeek-V4.1-Flash Qoder', '单独使用'],
+    ['DeepSeek-V4.1-Flash Trae', '单独使用'],
+    ['DeepSeek-V4-Flash', '自动路由'],
+    ['DeepSeek-V4-Pro', '自动路由'],
+  ]);
+  // 搜索筛选模型列表并全选仅作用于可见模型。
+  control(client.render(), '搜索已勾选模型或渠道').props.onChange({ target: { value: 'Pro' } });
+  await button(client.render(), '全选').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteModels: ['auto:deepseek-v4.1-flash', 'auto:deepseek-v4-pro'] });
+
+  // 3) 全部路由与草稿保留。
+  client.states[0].config.models[0].name = '未保存草稿';
+  await choose(client.render(), '自动路由模式', '全部路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteMode: 'all' });
+  assert.equal(client.states[0].config.models[0].name, '未保存草稿', '自动路由即时保存不覆盖模型草稿');
   assert.equal(client.states[1], true);
+});
+
+test('前端同款模型分组与服务端 planAutoRoute 保持一致', () => {
+  const client = clientHarness(view());
+  const rows = [
+    { id: 'qoder-cn/dfmodel', name: 'DeepSeek-Flash', enabled: true },
+    { id: 'trae-cn/deepseek-v4.1-flash-max', name: 'DeepSeek-V4.1-Flash (Max)', enabled: true },
+    { id: 'qwenwork/frontier-1', name: 'Qwen4-Max 预览版', enabled: true },
+    { id: 'qoder-cn/qmodel_latest', name: 'Qwen4-Max-Preview', enabled: true },
+    { id: 'qoder-cn/qmodel_stable', name: 'Qwen4-Max', enabled: true },
+    { id: 'trae-cn/Doubao-Seed-Evolving-auto-max', name: 'Seed-Evolving (Max)', enabled: true },
+    { id: 'trae-cn/Doubao-Seed-Evolving', name: 'Seed-Evolving', enabled: true },
+    { id: 'doubao-work/doubao-2.1-pro', name: '豆包 2.1 Pro', enabled: true },
+    { id: 'trae-cn/Doubao-Seed-2.1-Pro', name: 'Seed-2.1-Pro-0915', enabled: true },
+    { id: 'opencode-zen-free/longcat-2.5-free', name: 'LongCat 2.5 Free', enabled: true },
+    { id: 'workbuddy/disabled', name: 'Disabled', enabled: false },
+  ];
+  const server = planAutoRoute(resolveConfig({ autoRouteMode: 'all', models: rows }));
+  const expected = server.entries.map((entry) => ({
+    id: entry.id,
+    name: withoutFreeLabel(normalizeDisplayName(entry.name)),
+    members: server.routes.get(entry.id).map((m) => m.id),
+  }));
+  const actual = client.module.groupAutoRouteModels(rows).map((group) => ({
+    id: group.id,
+    name: group.name,
+    members: group.members.map((m) => m.id),
+  }));
+  assert.deepEqual(actual, expected);
 });
 
 test('小上下文屏蔽支持不屏蔽、200K 和 500K，边界与未知保留，切换即时保存且保留草稿', async () => {
