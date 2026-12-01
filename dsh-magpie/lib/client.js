@@ -761,7 +761,7 @@ window.__ModuleLoader__.load({
       }
       if (mode === 'channel') {
         const selected = new Set(config.autoRouteChannels ?? []);
-        const exclude = config.autoRouteChannelFilter === 'exclude';
+        const exclude = config.autoRouteChannelFilter !== 'include';
         const routedRows = [], directRows = [];
         for (const row of enabled) {
           const provider = modelProvider(row);
@@ -776,7 +776,7 @@ window.__ModuleLoader__.load({
         return { mode, allGroups, entries: items.map((item) => item.entry), routedCount: grouped.length, directCount: directRows.length };
       }
       const selected = new Set(config.autoRouteModels ?? []);
-      const exclude = config.autoRouteModelFilter === 'exclude';
+      const exclude = config.autoRouteModelFilter !== 'include';
       const items = [];
       let routedCount = 0, directCount = 0;
       for (const group of allGroups) {
@@ -1763,10 +1763,10 @@ window.__ModuleLoader__.load({
         autoRoute: () => {
           const routeDisabled = busy || !view.editable;
           const routeMode = config.autoRouteMode ?? (config.autoRoute ? 'all' : 'off');
-          const channelFilter = config.autoRouteChannelFilter ?? 'include';
+          const channelFilter = config.autoRouteChannelFilter ?? 'exclude';
           const selectedChannels = config.autoRouteChannels ?? [];
           const selectedChannelSet = new Set(selectedChannels);
-          const modelFilter = config.autoRouteModelFilter ?? 'include';
+          const modelFilter = config.autoRouteModelFilter ?? 'exclude';
           const selectedModels = config.autoRouteModels ?? [];
           const selectedModelSet = new Set(selectedModels);
           const preview = planAutoRoutePreview(config, view.providerNames, view.autoRouteGroups);
@@ -1814,7 +1814,7 @@ window.__ModuleLoader__.load({
             };
             parts.push(
               choice(t('autoRouteChannelFilter'), t(channelFilter === 'exclude' ? 'autoRouteChannelExcludeHint' : 'autoRouteChannelIncludeHint'),
-                channelFilter, [['include', t('autoRouteChannelInclude')], ['exclude', t('autoRouteChannelExclude')]],
+                channelFilter, [['exclude', t('autoRouteChannelExclude')], ['include', t('autoRouteChannelInclude')]],
                 (autoRouteChannelFilter) => applyNow({ autoRouteChannelFilter }), routeDisabled),
               h('div', { className: 'list-head' },
                 h('span', { className: 'count' }, channelFilter === 'exclude'
@@ -1873,7 +1873,7 @@ window.__ModuleLoader__.load({
             };
             parts.push(
               choice(t('autoRouteModelFilter'), t(modelFilter === 'exclude' ? 'autoRouteModelExcludeHint' : 'autoRouteModelIncludeHint'),
-                modelFilter, [['include', t('autoRouteModelInclude')], ['exclude', t('autoRouteModelExclude')]],
+                modelFilter, [['exclude', t('autoRouteModelExclude')], ['include', t('autoRouteModelInclude')]],
                 (autoRouteModelFilter) => applyNow({ autoRouteModelFilter }), routeDisabled),
               modelItems.length ? h('div', { className: 'toolbar' },
                 h('input', { className: 'search', type: 'search', placeholder: t('autoRouteModelSearch'), 'aria-label': t('autoRouteModelSearch'), value: routeSearch, onChange: (e) => setRouteSearch(e.target.value) })) : null,
@@ -1905,7 +1905,7 @@ window.__ModuleLoader__.load({
 
           if (preview.entries.length) {
             parts.push(
-              h('details', { className: 'route-preview' },
+              h('details', { key: 'route-preview', className: 'route-preview', open: true },
                 h('summary', null, t('autoRoutePreviewSummary', { total: preview.entries.length, routed: preview.routedCount, direct: preview.directCount })),
                 h('div', { className: 'route-preview-list' }, ...preview.entries.map((entry) => h('div', { key: entry.id, className: 'route-preview-item' },
                   h('span', { className: 'route-preview-name', title: entry.id }, entry.name),

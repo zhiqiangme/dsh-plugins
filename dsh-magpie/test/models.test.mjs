@@ -11,9 +11,9 @@ test('默认清单为空、同步默认开启且自动路由默认不路由；�
   assert.deepEqual(resolveConfig().models, []);
   assert.equal(resolveConfig().syncEnabled, true, '同步默认开启');
   assert.equal(resolveConfig().autoRouteMode, 'off', '自动路由默认不路由');
-  assert.equal(resolveConfig().autoRouteChannelFilter, 'include');
+  assert.equal(resolveConfig().autoRouteChannelFilter, 'exclude', '按渠道路由默认排除');
   assert.deepEqual(resolveConfig().autoRouteChannels, []);
-  assert.equal(resolveConfig().autoRouteModelFilter, 'include');
+  assert.equal(resolveConfig().autoRouteModelFilter, 'exclude', '按模型路由默认排除');
   assert.deepEqual(resolveConfig().autoRouteModels, []);
   assert.equal(resolveConfig({ autoRoute: true }).autoRouteMode, 'all', '兼容旧配置显式保存的 autoRoute: true');
   assert.equal(resolveConfig({ autoRoute: false }).autoRouteMode, 'off');

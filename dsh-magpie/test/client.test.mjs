@@ -316,26 +316,28 @@ test('自动路由页支持不路由、按渠道路由、按模型路由与全�
 
   client.tab('自动路由');
   assert.equal(choose(client.render(), '自动路由模式', '不路由').props['aria-checked'], true);
+  assert.equal(nodes(client.render(), (n) => n.props.className === 'route-preview')[0].props.open, true, 'DSH 模型分组预览默认展开');
   assert.equal(previewNames().length, 7, '不路由时 7 个已勾选模型全部单独使用');
 
-  // 1) 按渠道路由：选择 WorkBuddy 和 Qoder，Trae 单拎出去；未勾选模型的 ZCode 不出现在列表。
+  // 1) 按渠道路由：默认「排除渠道」；勾选 Trae 后 AB 自动路由、Trae 单独使用；未勾选模型的 ZCode 不出现在列表。
   await choose(client.render(), '自动路由模式', '按渠道路由').props.onClick();
   assert.deepEqual(calls[0], { action: 'patch', patch: { autoRouteMode: 'channel' }, revision: 'revision-one' });
-  assert.equal(choose(client.render(), '渠道筛选方式', '选择渠道').props['aria-checked'], true);
+  assert.equal(choose(client.render(), '渠道筛选方式', '排除渠道').props['aria-checked'], true, '按渠道路由默认排除');
   assert.equal(control(client.render(), 'ZCode'), undefined, '没有已勾选模型的渠道不干扰列表');
-  await control(client.render(), 'WorkBuddy').props.onChange({ target: { checked: true } });
-  await control(client.render(), 'Qoder').props.onChange({ target: { checked: true } });
-  assert.deepEqual(calls[2].patch, { autoRouteChannels: ['workbuddy', 'qoder-cn'] });
+  await control(client.render(), 'Trae').props.onChange({ target: { checked: true } });
+  assert.deepEqual(calls[1].patch, { autoRouteChannels: ['trae-cn'] });
   assert.deepEqual(previewBadges(), [
     ['DeepSeek V4.1 Flash', '自动路由'],
     ['DeepSeek-V4.1-Flash Trae', '单独使用'],
     ['DeepSeek-V4-Flash', '自动路由'],
     ['DeepSeek-V4-Pro', '自动路由'],
   ]);
-  // 切换为排除渠道并勾选 Trae，效果等价。
-  await choose(client.render(), '渠道筛选方式', '排除渠道').props.onClick();
+  // 切换为选择渠道并勾选 WorkBuddy 和 Qoder，效果等价。
+  await choose(client.render(), '渠道筛选方式', '选择渠道').props.onClick();
   await button(client.render(), '取消全选').props.onClick();
-  await control(client.render(), 'Trae').props.onChange({ target: { checked: true } });
+  await control(client.render(), 'WorkBuddy').props.onChange({ target: { checked: true } });
+  await control(client.render(), 'Qoder').props.onChange({ target: { checked: true } });
+  assert.deepEqual(calls.at(-1).patch, { autoRouteChannels: ['workbuddy', 'qoder-cn'] });
   assert.deepEqual(previewBadges(), [
     ['DeepSeek V4.1 Flash', '自动路由'],
     ['DeepSeek-V4.1-Flash Trae', '单独使用'],
@@ -343,11 +345,11 @@ test('自动路由页支持不路由、按渠道路由、按模型路由与全�
     ['DeepSeek-V4-Pro', '自动路由'],
   ]);
 
-  // 2) 按模型路由：切到排除模型并勾选 DeepSeek V4.1 Flash。
+  // 2) 按模型路由：默认「排除模型」；直接勾选 DeepSeek V4.1 Flash 将其排除。
   // 还原第一个模型的草稿名称以便与示例一致。
   client.states[0].config.models[0].name = 'DeepSeek V4.1 Flash';
   await choose(client.render(), '自动路由模式', '按模型路由').props.onClick();
-  await choose(client.render(), '模型筛选方式', '排除模型').props.onClick();
+  assert.equal(choose(client.render(), '模型筛选方式', '排除模型').props['aria-checked'], true, '按模型路由默认排除');
   await control(client.render(), 'DeepSeek V4.1 Flash').props.onChange({ target: { checked: true } });
   assert.deepEqual(calls.at(-1).patch, { autoRouteModels: ['auto:deepseek-v4.1-flash'] });
   assert.deepEqual(previewBadges(), [

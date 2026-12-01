@@ -200,7 +200,7 @@ export function planAutoRoute(config, { legacyIds = false, legacyGrouping = fals
   }
   if (mode === 'channel') {
     const selected = new Set(config.autoRouteChannels ?? []);
-    const exclude = config.autoRouteChannelFilter === 'exclude';
+    const exclude = config.autoRouteChannelFilter !== 'include';
     const routedRows = [], directRows = [];
     for (const row of enabled) {
       const provider = modelProvider(row);
@@ -217,7 +217,7 @@ export function planAutoRoute(config, { legacyIds = false, legacyGrouping = fals
   // 按模型路由：先对全部已勾选模型做同款分组，再按包含/排除决定该组是合并路由还是拆回各渠道单独使用。
   const full = buildAutoGroups(enabled, positions, { legacyIds, legacyGrouping });
   const selected = new Set(config.autoRouteModels ?? []);
-  const exclude = config.autoRouteModelFilter === 'exclude';
+  const exclude = config.autoRouteModelFilter !== 'include';
   const routes = new Map(), direct = new Set(), items = [];
   for (const entry of full.entries) {
     const members = full.routes.get(entry.id);

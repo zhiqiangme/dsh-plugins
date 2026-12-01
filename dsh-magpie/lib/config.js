@@ -103,10 +103,10 @@ export function resolveConfig(raw = {}) {
   let autoRouteMode = value.autoRouteMode ?? 'off';
   if (value.autoRoute === false) autoRouteMode = 'off';
   else if (value.autoRoute === true && (value.autoRouteMode === undefined || value.autoRouteMode === 'off')) autoRouteMode = 'all';
-  const autoRouteChannelFilter = value.autoRouteChannelFilter ?? 'include';
+  const autoRouteChannelFilter = value.autoRouteChannelFilter ?? 'exclude';
   if (!AUTO_ROUTE_FILTERS.includes(autoRouteChannelFilter)) throw new Error(`渠道筛选方式只能是 ${AUTO_ROUTE_FILTERS.join('、')}`);
   const autoRouteChannels = stringList(value.autoRouteChannels, '自动路由渠道', 200);
-  const autoRouteModelFilter = value.autoRouteModelFilter ?? 'include';
+  const autoRouteModelFilter = value.autoRouteModelFilter ?? 'exclude';
   if (!AUTO_ROUTE_FILTERS.includes(autoRouteModelFilter)) throw new Error(`模型筛选方式只能是 ${AUTO_ROUTE_FILTERS.join('、')}`);
   const autoRouteModels = stringList(value.autoRouteModels, '自动路由模型', 512);
   if (value.hideSmallContext !== undefined && typeof value.hideSmallContext !== 'boolean') throw new Error('屏蔽小上下文开关必须是布尔值');

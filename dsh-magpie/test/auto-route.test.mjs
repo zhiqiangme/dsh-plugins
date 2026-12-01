@@ -291,6 +291,7 @@ test('按渠道路由支持选择或排除渠道：所选 AB 合并自动路由�
   for (const rule of [
     { autoRouteChannelFilter: 'include', autoRouteChannels: ['workbuddy', 'qoder-cn'] },
     { autoRouteChannelFilter: 'exclude', autoRouteChannels: ['trae-cn'] },
+    { autoRouteChannels: ['trae-cn'] },
   ]) {
     const planned = planAutoRoute(resolveConfig({ autoRouteMode: 'channel', ...rule, models: rows }));
     assert.deepEqual(planned.entries.map((row) => row.id), [
@@ -330,6 +331,7 @@ test('按模型路由支持选择或排除同款模型组：排除 deepseek v4.1
   ];
   for (const rule of [
     { autoRouteModelFilter: 'exclude', autoRouteModels: ['auto:deepseek-v4.1-flash'] },
+    { autoRouteModels: ['auto:deepseek-v4.1-flash'] },
     { autoRouteModelFilter: 'include', autoRouteModels: ['auto:deepseek-v4-flash', 'auto:deepseek-v4-pro'] },
   ]) {
     const planned = planAutoRoute(resolveConfig({ autoRouteMode: 'model', ...rule, models: rows }));

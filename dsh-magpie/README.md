@@ -164,8 +164,8 @@ DSH 的 `web_search` 通过宿主调用 Magpie 的 `/mcp/magpie/web-search`。�
 「自动路由」独立成页，默认选择「不路由」，所有模式及渠道/模型筛选改动都会立即保存并同步到 DSH：
 
 - **不路由**（默认）：不合并同款模型，所有已勾选模型按渠道单独同步到 DSH，请求直连 Magpie 网关。
-- **按渠道路由**：提供「选择渠道」和「排除渠道」两种方式。仅符合条件的渠道参与同款自动路由，其余渠道的模型单拎出来作为独立条目同步到 DSH（请求原样透传给 Magpie，不参与渠道轮换或余额停用）。例如 A、B、C 三个渠道均勾选了 `DeepSeek V4.1 Flash`，选择 A、B（或排除 C）后，A、B 合并为自动路由条目，C 单独保留。
-- **按模型路由**：先对已勾选模型按同款分组，提供「选择模型」和「排除模型」两种方式。未参与自动路由的模型按渠道拆回单独条目，其余模型加入同款自动路由。例如已勾选 `DeepSeek V4.1 Flash`、`DeepSeek V4 Flash`、`DeepSeek V4 Pro`，排除 `DeepSeek V4.1 Flash` 后，DSH 中会分别显示 `DeepSeek V4.1 Flash` 各渠道的独立条目，以及 `DeepSeek V4 Flash`、`DeepSeek V4 Pro` 的自动路由条目。
+- **按渠道路由**：提供「排除渠道」（默认）和「选择渠道」两种方式。仅符合条件的渠道参与同款自动路由，其余渠道的模型单拎出来作为独立条目同步到 DSH（请求原样透传给 Magpie，不参与渠道轮换或余额停用）。例如 A、B、C 三个渠道均勾选了 `DeepSeek V4.1 Flash`，排除 C（或选择 A、B）后，A、B 合并为自动路由条目，C 单独保留。
+- **按模型路由**：先对已勾选模型按同款分组，提供「排除模型」（默认）和「选择模型」两种方式。未参与自动路由的模型按渠道拆回单独条目，其余模型加入同款自动路由。例如已勾选 `DeepSeek V4.1 Flash`、`DeepSeek V4 Flash`、`DeepSeek V4 Pro`，排除 `DeepSeek V4.1 Flash` 后，DSH 中会分别显示 `DeepSeek V4.1 Flash` 各渠道的独立条目，以及 `DeepSeek V4 Flash`、`DeepSeek V4 Pro` 的自动路由条目。
 - **全部路由**：将所有已勾选的同款模型合并为自动路由条目（兼容旧版配置里显式保存的 `autoRoute: true`）。
 
 参与自动路由的出口会按裸模型 ID 相同的规则合并为一条 `auto:` 条目，不会把 DeepSeek、GLM 大系列里的不同型号混在一起。月日快照后缀（如 `-1017`）和明确的 `free` / `std` 档位不算型号差异；Preview（含中文「预览版」）与非 Preview 型号独立分组，例如 `Qwen4-Max` 与 `Qwen4-Max-Preview` 分别生成两个 DSH 条目，只在各自的同款渠道之间切换；ID 与名称任一处带 Preview 标记都属于预览版，中文、英文及括号写法归为同一预览版。推理档位标记 `(Max)` 仍不算型号差异（带 `(Max)` 与不带后缀的同款合并）。ID 是别名（如 `frontier-1`、`qmodel_latest`、`dfmodel`）看不出同款时，按带版本号的显示名归组（Preview / 预览版归一后比较）；不带版本号的通用别名（如 `search_agent_qwen_fast`）同名也不按名称合并，避免误并不同模型。其它不同 ID 不猜测合并。
@@ -231,9 +231,9 @@ DSH 自动生成或更新标题时，按宿主声明的 `purpose: "session-title
 ```yaml
 syncEnabled: true
 autoRouteMode: off # 自动路由模式：off（默认不路由）/ channel（按渠道）/ model（按模型）/ all（全部路由）
-autoRouteChannelFilter: include # 按渠道路由筛选方式：include（选择）/ exclude（排除）
+autoRouteChannelFilter: exclude # 按渠道路由筛选方式：exclude（默认排除）/ include（选择）
 autoRouteChannels: [] # 按渠道路由勾选的渠道 ID 列表
-autoRouteModelFilter: include # 按模型路由筛选方式：include（选择）/ exclude（排除）
+autoRouteModelFilter: exclude # 按模型路由筛选方式：exclude（默认排除）/ include（选择）
 autoRouteModels: [] # 按模型路由勾选的同款模型组 ID 列表
 contextWindowLimit: 500000 # 统一模型上下文上限，默认 500000（500K，K 按千计）；0 表示不限制，正整数表示自定义封顶值
 hideSmallContext: true # 卡片列表屏蔽小上下文模型，默认开启；false 表示不屏蔽
