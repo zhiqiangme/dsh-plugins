@@ -63,8 +63,10 @@ function validateManifest(plugin, manifest) {
   }
 }
 
-export function planReleases({ cwd = process.cwd(), before, manual = false, plugin, sha } = {}) {
+export function planReleases({ cwd = process.cwd(), before, forced = false, manual = false, plugin, sha } = {}) {
   const head = git(cwd, 'rev-parse', 'HEAD');
+  // 强推后的旧提交可能已不在检出历史中；仍测试新提交，但无法安全推断应发布的版本。
+  if (forced && !manual) return { sha: head, releases: [] };
   let target = head;
   if (manual) {
     pluginById(plugin);
@@ -72,7 +74,7 @@ export function planReleases({ cwd = process.cwd(), before, manual = false, plug
     target = git(cwd, 'rev-parse', '--verify', `${sha}^{commit}`);
     git(cwd, 'merge-base', '--is-ancestor', target, head);
   } else {
-    // 分支首次创建/强推没有可靠的版本差异基线，不能据此批量发布历史版本。
+    // 普通推送必须有可靠的版本差异基线。
     if (!/^[a-f0-9]{40}$/.test(before || '') || /^0+$/.test(before)) throw new Error('缺少有效的 push.before；请指定原始提交手动补发');
     git(cwd, 'merge-base', '--is-ancestor', before, head);
   }
@@ -341,7 +343,9 @@ async function main() {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
     const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
     if (!manual && process.env.GITHUB_EVENT_NAME !== 'push') throw new Error('只接受 main push 或手动补发');
-    const plan = planReleases({ cwd, before: event.before, manual, plugin: process.env.RELEASE_PLUGIN, sha: process.env.RELEASE_SHA });
+    const forced = !manual && event.forced === true;
+    if (forced) console.log('检测到强推，本次仅运行 CI 测试；发布请通过 workflow_dispatch 指定插件和提交。');
+    const plan = planReleases({ cwd, before: event.before, forced, manual, plugin: process.env.RELEASE_PLUGIN, sha: process.env.RELEASE_SHA });
     const outputs = { sha: plan.sha, has_releases: String(plan.releases.length > 0), matrix: JSON.stringify({ include: plan.releases }) };
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`).join(''));
     console.log(JSON.stringify(plan, null, 2));

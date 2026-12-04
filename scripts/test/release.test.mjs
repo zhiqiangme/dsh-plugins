@@ -90,6 +90,16 @@ test('push 计划：拒绝版本倒退和没有差异基线的首次 push', (t) 
   assert.throws(() => planReleases({ cwd: repo.cwd, before: '0'.repeat(40) }), /push.before/);
 });
 
+test('强推计划：旧提交不可用时仍测试新提交，且不按版本差异发布', (t) => {
+  const repo = repository(t);
+  repo.setVersion('magpie', '26.10.16');
+  const sha = repo.commit();
+  const missing = 'f'.repeat(40);
+  assert.deepEqual(planReleases({ cwd: repo.cwd, before: missing, forced: true }), { sha, releases: [] });
+  assert.deepEqual(planReleases({ cwd: repo.cwd, before: repo.before, forced: true }), { sha, releases: [] });
+  assert.throws(() => planReleases({ cwd: repo.cwd, before: missing }), /merge-base 失败/);
+});
+
 test('手动补发：指定原始 SHA，后续 main 版本不会混入发布', (t) => {
   const repo = repository(t);
   repo.setVersion('magpie', '26.10.16');
