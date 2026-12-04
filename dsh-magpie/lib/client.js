@@ -33,6 +33,17 @@ window.__ModuleLoader__.load({
       autoRouteCustomChannelOverriddenPart: '{effective} / {total} 个模型实际路由（其余受模型规则不路由）',
       autoRouteCustomModelOverriddenAll: '所属厂商均设为不路由，实际不路由',
       autoRouteCustomModelOverriddenPart: '{effective} / {total} 个出口实际路由',
+      autoRouteConfirmCancel: '取消',
+      autoRouteConfirmRouteAction: '确认全部路由',
+      autoRouteConfirmDirectAction: '确认全部不路由',
+      autoRouteConfirmChannelsRouteTitle: '确认将所有厂商设为路由？',
+      autoRouteConfirmChannelsDirectTitle: '确认将所有厂商设为不路由？',
+      autoRouteConfirmChannelsBody: '将覆盖当前 {count} 个厂商的自定义路由设置并立即同步到 DSH。',
+      autoRouteConfirmModelsRouteTitle: '确认将所有模型设为路由？',
+      autoRouteConfirmModelsDirectTitle: '确认将所有模型设为不路由？',
+      autoRouteConfirmFilteredModelsRouteTitle: '确认将筛选出的 {count} 个模型设为路由？',
+      autoRouteConfirmFilteredModelsDirectTitle: '确认将筛选出的 {count} 个模型设为不路由？',
+      autoRouteConfirmModelsBody: '将覆盖当前 {count} 个模型的自定义路由设置并立即同步到 DSH。',
       autoRouteRulesHint: '路由策略：优先分配其它运行中对话占用较少的渠道，同占用时按积分最近到期及失败顺序选择，每小时刷新到期优先级。一般失败后移，余额不足当天停用，可在「渠道」页恢复；主动取消不调整。北京时间每日 04:00 恢复停用。60 秒无有效输出会切换可重试出口。',
       autoRouteChannelFilter: '渠道筛选方式', autoRouteChannelInclude: '选择渠道', autoRouteChannelExclude: '排除渠道',
       autoRouteChannelIncludeHint: '勾选的渠道加入同款自动路由，未勾选的渠道单拎出去单独使用。改完立即保存并同步。',
@@ -179,6 +190,17 @@ window.__ModuleLoader__.load({
       autoRouteCustomChannelOverriddenPart: '{effective} / {total} models effectively routed (others excluded by model rules)',
       autoRouteCustomModelOverriddenAll: 'All channels for this model are set to Do not route; effectively not routed',
       autoRouteCustomModelOverriddenPart: '{effective} / {total} routes effectively routed',
+      autoRouteConfirmCancel: 'Cancel',
+      autoRouteConfirmRouteAction: 'Confirm route all',
+      autoRouteConfirmDirectAction: 'Confirm do not route',
+      autoRouteConfirmChannelsRouteTitle: 'Route all channels?',
+      autoRouteConfirmChannelsDirectTitle: 'Do not route any channel?',
+      autoRouteConfirmChannelsBody: 'This will overwrite custom routing rules for {count} channels and sync to DSH immediately.',
+      autoRouteConfirmModelsRouteTitle: 'Route all models?',
+      autoRouteConfirmModelsDirectTitle: 'Do not route any model?',
+      autoRouteConfirmFilteredModelsRouteTitle: 'Route {count} matching models?',
+      autoRouteConfirmFilteredModelsDirectTitle: 'Do not route {count} matching models?',
+      autoRouteConfirmModelsBody: 'This will overwrite custom routing rules for {count} models and sync to DSH immediately.',
       autoRouteRulesHint: 'Routing policy: prefer channels used by fewer other running conversations, then credit expiry and failure order, refreshing expiry hourly. General failures move a channel back; insufficient balance pauses it until 04:00 Beijing time or manual recovery in Channels. Client cancellation does not change routing. Retryable failures or 60 seconds without initial output try another route.',
       autoRouteChannelFilter: 'Channel rule', autoRouteChannelInclude: 'Include channels', autoRouteChannelExclude: 'Exclude channels',
       autoRouteChannelIncludeHint: 'Ticked channels join auto-routing; unticked channels stay standalone. Saves and syncs immediately.',
@@ -502,6 +524,11 @@ window.__ModuleLoader__.load({
       .dsm-mp .route-preview-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .dsm-mp .route-preview-meta{display:flex;align-items:center;gap:6px;flex:none;color:var(--mp-muted)}
       .dsm-mp .route-rules{margin-top:14px}
+      .dsm-mp .mp-dialog-backdrop{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px;background:rgb(0 0 0 / .45);animation:dsm-mp-fade .18s var(--mp-ease) backwards}
+      .dsm-mp .mp-dialog{width:100%;max-width:380px;padding:18px 20px;border:1px solid var(--mp-border);border-radius:12px;background:var(--mp-bg);box-shadow:0 16px 40px rgb(0 0 0 / .32);animation:dsm-mp-rise .2s var(--mp-ease) backwards}
+      .dsm-mp .mp-dialog h4{font-size:15px;font-weight:600}
+      .dsm-mp .mp-dialog p{margin-top:8px;color:var(--mp-muted)}
+      .dsm-mp .mp-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
       .dsm-mp .backend+.plugin-update{margin-top:22px;padding-top:18px;border-top:1px solid var(--mp-border)}.dsm-mp .block h4{font-size:14px;font-weight:600}
       .dsm-mp .versions{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;color:var(--mp-muted)}.dsm-mp .versions strong{color:var(--mp-fg);font-weight:500}
       .dsm-mp .backend .bar{margin-top:12px}.dsm-mp .backend-path{overflow-wrap:anywhere}.dsm-mp .backend progress{display:block;width:100%;height:6px;margin-top:10px;accent-color:var(--mp-accent)}
@@ -1387,6 +1414,13 @@ window.__ModuleLoader__.load({
       // 追加在现有 hook 之后，避免改动测试里按顺序索引的旧状态槽位。
       const [customContextLimit, setCustomContextLimit] = useState(null);
       const [routeSearch, setRouteSearch] = useState('');
+      const [routeConfirm, setRouteConfirm] = useState(null);
+      useEffect(() => {
+        if (!routeConfirm || typeof window?.addEventListener !== 'function') return;
+        const onKeyDown = (event) => { if (event.key === 'Escape') setRouteConfirm(null); };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [routeConfirm]);
       const refreshTavily = useCallback(async (fresh = false) => {
         const generation = ++tavilyRequest.current;
         setTavily((old) => ({ ...old, loading: true, error: null }));
@@ -1624,7 +1658,7 @@ window.__ModuleLoader__.load({
       const syncCatalog = () => perform(async () => {
         const previousIds = new Set((view.savedModels ?? config.models).map((model) => model.id));
         const result = await request({ action: 'sync-catalog', config, revision: view.revision, apiKey: key || undefined });
-        publishConfig(result.config); setView(withSavedModels(result)); setDirty(false); setKey(''); setSearch(''); setRouteSearch(''); setCategoryFilters({ provider: '', model: '' }); setExpanded(new Set());
+        publishConfig(result.config); setView(withSavedModels(result)); setDirty(false); setKey(''); setSearch(''); setRouteSearch(''); setRouteConfirm(null); setCategoryFilters({ provider: '', model: '' }); setExpanded(new Set());
         dragSource.current = null; setDrag(null);
         // 兼容尚未返回导入统计的旧后端；比较完整已保存清单，不用筛选后的可见行或模型总数差。
         const added = Number.isSafeInteger(result.catalogChanges?.added) && result.catalogChanges.added >= 0
@@ -1767,7 +1801,7 @@ window.__ModuleLoader__.load({
         }));
 
       const tabs = h('div', { className: 'tabs', role: 'tablist' }, ...TABS.map(([id, label]) => h('button', {
-        key: id, type: 'button', role: 'tab', className: 'tab', id: `dsm-mp-tab-${id}`, 'aria-selected': tab === id, 'aria-controls': 'dsm-mp-panel', onClick: () => { setTab(id); setTavilyRemoveRef(null); },
+        key: id, type: 'button', role: 'tab', className: 'tab', id: `dsm-mp-tab-${id}`, 'aria-selected': tab === id, 'aria-controls': 'dsm-mp-panel', onClick: () => { setTab(id); setTavilyRemoveRef(null); setRouteConfirm(null); },
       }, t(label),
       id === 'models' ? h('span', { key: rows.length, className: 'count' }, rows.length) : null,
       id === 'channels' && blockedChannels.length ? h('span', { className: 'count' }, blockedChannels.length) : null,
@@ -1854,7 +1888,7 @@ window.__ModuleLoader__.load({
             choice(t('autoRouteMode'), modeHint, routeMode, [
               ['off', t('autoRouteOff')], ['channel', t('autoRouteByChannel')],
               ['model', t('autoRouteByModel')], ['custom', t('autoRouteCustom')], ['all', t('autoRouteAll')],
-            ], (autoRouteMode) => applyNow({ autoRouteMode }), routeDisabled),
+            ], (autoRouteMode) => { setRouteConfirm(null); return applyNow({ autoRouteMode }); }, routeDisabled),
           ];
 
           if (routeMode === 'channel') {
@@ -2035,10 +2069,17 @@ window.__ModuleLoader__.load({
               const next = routed ? customChannels.filter((item) => item !== id) : [...customChannels, id];
               return applyNow({ autoRouteCustomChannels: next });
             };
-            const setAllChannelsRoute = (routed) => {
+            const requestAllChannelsRoute = (routed) => {
               const next = routed ? [] : [...new Set([...customChannels, ...activeChannels.map((item) => item.id)])];
               if (next.length === customChannels.length && next.every((id, i) => id === customChannels[i])) return;
-              return applyNow({ autoRouteCustomChannels: next });
+              const count = activeChannels.length || customChannels.length;
+              setRouteConfirm({
+                title: t(routed ? 'autoRouteConfirmChannelsRouteTitle' : 'autoRouteConfirmChannelsDirectTitle'),
+                body: t('autoRouteConfirmChannelsBody', { count }),
+                confirmLabel: t(routed ? 'autoRouteConfirmRouteAction' : 'autoRouteConfirmDirectAction'),
+                danger: !routed,
+                patch: { autoRouteCustomChannels: next },
+              });
             };
             const setModelRoute = (id, routed) => {
               const excluded = customModelSet.has(id);
@@ -2046,13 +2087,22 @@ window.__ModuleLoader__.load({
               const next = routed ? customModels.filter((item) => item !== id) : [...customModels, id];
               return applyNow({ autoRouteCustomModels: next });
             };
-            const setVisibleModelsRoute = (routed) => {
+            const requestVisibleModelsRoute = (routed) => {
               const visibleIds = new Set(visibleModelItems.filter((item) => routed ? true : !item.stale).map((item) => item.id));
               const next = routed
                 ? (query ? customModels.filter((id) => !visibleIds.has(id)) : [])
                 : [...new Set([...customModels, ...visibleIds])];
               if (next.length === customModels.length && next.every((id, i) => id === customModels[i])) return;
-              return applyNow({ autoRouteCustomModels: next });
+              const count = query ? visibleIds.size : (activeModels.length || customModels.length);
+              setRouteConfirm({
+                title: query
+                  ? t(routed ? 'autoRouteConfirmFilteredModelsRouteTitle' : 'autoRouteConfirmFilteredModelsDirectTitle', { count })
+                  : t(routed ? 'autoRouteConfirmModelsRouteTitle' : 'autoRouteConfirmModelsDirectTitle'),
+                body: t('autoRouteConfirmModelsBody', { count }),
+                confirmLabel: t(routed ? 'autoRouteConfirmRouteAction' : 'autoRouteConfirmDirectAction'),
+                danger: !routed,
+                patch: { autoRouteCustomModels: next },
+              });
             };
             const routeToggle = (ariaLabel, routed, onSelect) => h('div', { className: 'segmented compact', role: 'radiogroup', 'aria-label': ariaLabel },
               h('button', { type: 'button', role: 'radio', 'aria-checked': routed, className: routed ? 'active' : '', disabled: routeDisabled, onClick: () => onSelect(true) }, t('autoRouteChoiceRoute')),
@@ -2065,8 +2115,8 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'list-head' },
                   h('span', { className: 'count' }, t('autoRouteCustomChannelsTitle', { total: activeChannels.length, routed: activeChannels.length - directChannelsCount, direct: directChannelsCount })),
                   h('div', { className: 'list-actions' },
-                    button(t('autoRouteCustomRouteAll'), () => setAllChannelsRoute(true), { className: 'ghost', 'aria-label': t('autoRouteCustomChannelsRouteAllAria'), disabled: routeDisabled || !customChannels.length }),
-                    button(t('autoRouteCustomDirectAll'), () => setAllChannelsRoute(false), { className: 'ghost', 'aria-label': t('autoRouteCustomChannelsDirectAllAria'), disabled: routeDisabled || !activeChannels.some((item) => !customChannelSet.has(item.id)) }))),
+                    button(t('autoRouteCustomRouteAll'), () => requestAllChannelsRoute(true), { className: 'ghost', 'aria-label': t('autoRouteCustomChannelsRouteAllAria'), disabled: routeDisabled || !customChannels.length }),
+                    button(t('autoRouteCustomDirectAll'), () => requestAllChannelsRoute(false), { className: 'ghost', 'aria-label': t('autoRouteCustomChannelsDirectAllAria'), disabled: routeDisabled || !activeChannels.some((item) => !customChannelSet.has(item.id)) }))),
                 !channelItems.length
                   ? h('p', { className: 'empty' }, t('autoRouteChannelsEmpty'))
                   : h('div', { className: 'route-list' }, ...channelItems.map((item) => {
@@ -2092,8 +2142,8 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'list-head' },
                   h('span', { className: 'count' }, t('autoRouteCustomModelsTitle', { total: activeModels.length, routed: activeModels.length - directModelsCount, direct: directModelsCount })),
                   h('div', { className: 'list-actions' },
-                    button(t('autoRouteCustomRouteAll'), () => setVisibleModelsRoute(true), { className: 'ghost', 'aria-label': t('autoRouteCustomModelsRouteAllAria'), disabled: routeDisabled || !(query ? visibleModelItems.some((item) => customModelSet.has(item.id)) : customModels.length) }),
-                    button(t('autoRouteCustomDirectAll'), () => setVisibleModelsRoute(false), { className: 'ghost', 'aria-label': t('autoRouteCustomModelsDirectAllAria'), disabled: routeDisabled || !visibleModelItems.some((item) => !item.stale && !customModelSet.has(item.id)) }))),
+                    button(t('autoRouteCustomRouteAll'), () => requestVisibleModelsRoute(true), { className: 'ghost', 'aria-label': t('autoRouteCustomModelsRouteAllAria'), disabled: routeDisabled || !(query ? visibleModelItems.some((item) => customModelSet.has(item.id)) : customModels.length) }),
+                    button(t('autoRouteCustomDirectAll'), () => requestVisibleModelsRoute(false), { className: 'ghost', 'aria-label': t('autoRouteCustomModelsDirectAllAria'), disabled: routeDisabled || !visibleModelItems.some((item) => !item.stale && !customModelSet.has(item.id)) }))),
                 modelItems.length ? h('div', { className: 'toolbar' },
                   h('input', { className: 'search', type: 'search', placeholder: t('autoRouteModelSearch'), 'aria-label': t('autoRouteModelSearch'), value: routeSearch, onChange: (e) => setRouteSearch(e.target.value) })) : null,
                 !modelItems.length
@@ -2346,6 +2396,20 @@ window.__ModuleLoader__.load({
         ],
       };
 
+      const confirmDialog = routeConfirm ? h('div', {
+        className: 'mp-dialog-backdrop', role: 'presentation',
+        onClick: (event) => { if (event.target === event.currentTarget) setRouteConfirm(null); },
+      }, h('div', { className: 'mp-dialog', role: 'alertdialog', 'aria-modal': true, 'aria-labelledby': 'dsm-mp-confirm-title' },
+        h('h4', { id: 'dsm-mp-confirm-title' }, routeConfirm.title),
+        h('p', null, routeConfirm.body),
+        h('div', { className: 'mp-dialog-actions' },
+          button(t('autoRouteConfirmCancel'), () => setRouteConfirm(null), { disabled: busy }),
+          button(routeConfirm.confirmLabel, () => {
+            const pending = routeConfirm;
+            setRouteConfirm(null);
+            return applyNow(pending.patch);
+          }, { className: routeConfirm.danger ? 'danger' : 'primary', disabled: busy || !view.editable })))) : null;
+
       return h('section', { className: 'dsm-mp', 'aria-busy': busy, ref: attachCard },
         header, tabs,
         // key 跟随页签：换页签时整块重建，样式里的逐块浮现随之重播。
@@ -2356,6 +2420,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'bar spread' },
             h('span', { className: `state${dirty ? ' dirty' : ''}` }, t(dirty ? 'unsaved' : 'savedState')),
             h('div', { className: 'bar' }, button(t(dirty ? 'discard' : 'reload'), reload, { 'aria-busy': modelBusy === 'reload' }), button(t(busy ? 'saving' : 'save'), save, { className: 'primary', disabled: busy || !view.editable, 'aria-busy': modelBusy === 'save' }))))),
+        confirmDialog,
       );
     }
 

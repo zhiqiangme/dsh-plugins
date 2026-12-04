@@ -461,22 +461,46 @@ test('自定义路由同时展示已勾选厂商与模型，每行默认路由�
     ['auto:glm-5.3', 'GLM-5.3', true],
   ]);
 
-  // 厂商全部不路由 → 所有模型受厂商规则不路由
-  await control(client.render(), '厂商全部不路由').props.onClick();
+  const dialog = () => nodes(client.render(), (n) => n.props.role === 'alertdialog')[0];
+  const dialogTitle = () => nodes(dialog(), (n) => n.type === 'h4')[0]?.children[0];
+
+  // 厂商全部不路由：先弹出二次确认，点取消不提交，点确认才提交并同步
+  const callsBeforeChannelsDirect = calls.length;
+  control(client.render(), '厂商全部不路由').props.onClick();
+  assert.equal(calls.length, callsBeforeChannelsDirect, '点击全部不路由未确认前不立即提交');
+  assert.equal(dialogTitle(), '确认将所有厂商设为不路由？');
+  button(dialog(), '取消').props.onClick();
+  assert.equal(dialog(), undefined, '取消后关闭弹窗');
+  assert.equal(calls.length, callsBeforeChannelsDirect);
+
+  control(client.render(), '厂商全部不路由').props.onClick();
+  await button(dialog(), '确认全部不路由').props.onClick();
+  assert.equal(dialog(), undefined);
   assert.deepEqual(calls.at(-1).patch, { autoRouteCustomChannels: ['trae-cn', 'qoder-cn', 'workbuddy'] });
   assert.ok(conflictTexts().includes('所属厂商均设为不路由，实际不路由'));
   assert.equal(previewBadges().every(([, badge]) => badge === '单独使用'), true);
 
-  // 恢复厂商全部路由与模型全部路由（搜索筛选时仅作用于可见模型）
-  await control(client.render(), '厂商全部路由').props.onClick();
+  // 恢复厂商全部路由与模型全部路由（搜索筛选时仅作用于可见模型），均需弹窗二次确认
+  control(client.render(), '厂商全部路由').props.onClick();
+  assert.equal(dialogTitle(), '确认将所有厂商设为路由？');
+  await button(dialog(), '确认全部路由').props.onClick();
   assert.deepEqual(calls.at(-1).patch, { autoRouteCustomChannels: [] });
+
   control(client.render(), '搜索已勾选模型或渠道').props.onChange({ target: { value: 'GLM' } });
-  await control(client.render(), '模型全部不路由').props.onClick();
+  control(client.render(), '模型全部不路由').props.onClick();
+  assert.equal(dialogTitle(), '确认将筛选出的 1 个模型设为不路由？');
+  await button(dialog(), '确认全部不路由').props.onClick();
   assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: ['auto:deepseek-v4.1-flash', 'auto:glm-5.3'] });
-  await control(client.render(), '模型全部路由').props.onClick();
+
+  control(client.render(), '模型全部路由').props.onClick();
+  assert.equal(dialogTitle(), '确认将筛选出的 1 个模型设为路由？');
+  await button(dialog(), '确认全部路由').props.onClick();
   assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: ['auto:deepseek-v4.1-flash'] }, '带搜索条件时仅恢复匹配模型');
+
   control(client.render(), '搜索已勾选模型或渠道').props.onChange({ target: { value: '' } });
-  await control(client.render(), '模型全部路由').props.onClick();
+  control(client.render(), '模型全部路由').props.onClick();
+  assert.equal(dialogTitle(), '确认将所有模型设为路由？');
+  await button(dialog(), '确认全部路由').props.onClick();
   assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: [] });
   assert.equal(client.states[1], true, '自定义路由即时保存不丢失模型页未保存状态');
 });
