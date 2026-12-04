@@ -11,7 +11,9 @@ import { ChannelLoad, PURPOSE_HEADER, SESSION_HEADER } from './channel-load.js';
 export const ROUTER_PATH = `${ROUTER_BASE_PATH}/v1`;
 const MAX_CHAT_BYTES = 32 * 1024 * 1024;
 // 包含响应头和 SSE 首个有效输出的等待；心跳、空 role 帧不重置计时，开始输出后的长生成不受此限。
-const FIRST_OUTPUT_TIMEOUT_MS = 60_000;
+// 同一供应商首次等待 60 秒无有效输出时重试一次（等待 120 秒），再次失败才判定该渠道失败并切换供应商。
+export const FIRST_OUTPUT_TIMEOUT_MS = 60_000;
+export const RETRY_FIRST_OUTPUT_TIMEOUT_MS = 120_000;
 // 普通 400 / 401 / 403 不重放；明确余额不足时由解析器按内部 402 分类，再尝试下一渠道。
 const RETRY_STATUSES = new Set([402, 404, 408, 429, 500, 502, 503, 504]);
 const ENDPOINTS = Object.freeze({ 'openai-completions': 'chat/completions', 'openai-responses': 'responses', 'anthropic-messages': 'messages' });
@@ -63,7 +65,7 @@ function effortRank(row, effort) {
 }
 
 /** credentials / current / fetchImpl 均现取，保存配置或 Key 后下一次调用立即使用新值。 */
-export function createMagpieRouter({ current, credentials, env = process.env, fetchImpl = fetch, maxBodyBytes = MAX_CHAT_BYTES, now = Date.now, firstOutputTimeoutMs = FIRST_OUTPUT_TIMEOUT_MS, loadQuotas, orderStatePath, onOrderError, runningSessions }) {
+export function createMagpieRouter({ current, credentials, env = process.env, fetchImpl = fetch, maxBodyBytes = MAX_CHAT_BYTES, now = Date.now, firstOutputTimeoutMs = FIRST_OUTPUT_TIMEOUT_MS, retryFirstOutputTimeoutMs = firstOutputTimeoutMs === FIRST_OUTPUT_TIMEOUT_MS ? RETRY_FIRST_OUTPUT_TIMEOUT_MS : firstOutputTimeoutMs * 2, loadQuotas, orderStatePath, onOrderError, runningSessions }) {
   const active = new Set(), channels = new ChannelOrder({ now, loadQuotas, stateFile: orderStatePath, onError: onOrderError });
   const load = new ChannelLoad({ runningSessions });
   let stopped = false;
@@ -172,32 +174,47 @@ export function createMagpieRouter({ current, credentials, env = process.env, fe
             // 标题普通失败只影响本次重试；明确余额不足仍停用该账号或未拆分的渠道。
             else if (!title && !penalized) { penalized = true; channels.failed(order, attempt); }
           };
-          let upstream, prepared;
-          const waiting = new AbortController();
-          const timer = setTimeout(() => waiting.abort(new DOMException('Magpie first model output timed out', 'TimeoutError')), firstOutputTimeoutMs);
-          timer.unref?.();
-          try {
-            upstream = await fetchImpl(`${config.baseURL}/v1/${endpoint}`, {
-              method: 'POST', signal: AbortSignal.any([controller.signal, waiting.signal]), redirect: 'error',
-              headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`,
-                ...(attempt.account ? { 'X-Magpie-Account': attempt.account } : {}),
-                ...(config.api === 'anthropic-messages' ? { 'x-api-key': key, 'anthropic-version': req.headers['anthropic-version'] ?? '2023-06-01', ...(req.headers['anthropic-beta'] ? { 'anthropic-beta': req.headers['anthropic-beta'] } : {}) } : {}),
-                'user-agent': 'deepseek-harness/dsh-magpie-router' },
-              body: JSON.stringify({ ...body, model: attempt.id }),
-            });
-            if (!upstream.ok) {
-              prepared = await prepareErrorResponse(upstream);
-            } else if (/text\/event-stream/i.test(upstream.headers.get('content-type') ?? '')) {
-              prepared = await prepareSSE(upstream, { onError: failed });
-            } else if (upstream.ok && /application\/(?:[\w.+-]*\+)?json/i.test(upstream.headers.get('content-type') ?? '')) {
-              prepared = await prepareJSON(upstream);
-            }
-          } catch (error) {
-            if (controller.signal.aborted) throw error;
+          let upstream, prepared, terminalError = false;
+          const timeouts = [firstOutputTimeoutMs, retryFirstOutputTimeoutMs];
+          for (let pass = 0; pass < timeouts.length; pass++) {
+            upstream = undefined; prepared = undefined;
+            const waiting = new AbortController();
+            const timer = setTimeout(() => waiting.abort(new DOMException('Magpie first model output timed out', 'TimeoutError')), timeouts[pass]);
+            timer.unref?.();
+            try {
+              upstream = await fetchImpl(`${config.baseURL}/v1/${endpoint}`, {
+                method: 'POST', signal: AbortSignal.any([controller.signal, waiting.signal]), redirect: 'error',
+                headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`,
+                  ...(attempt.account ? { 'X-Magpie-Account': attempt.account } : {}),
+                  ...(config.api === 'anthropic-messages' ? { 'x-api-key': key, 'anthropic-version': req.headers['anthropic-version'] ?? '2023-06-01', ...(req.headers['anthropic-beta'] ? { 'anthropic-beta': req.headers['anthropic-beta'] } : {}) } : {}),
+                  'user-agent': 'deepseek-harness/dsh-magpie-router' },
+                body: JSON.stringify({ ...body, model: attempt.id }),
+              });
+              if (!upstream.ok) {
+                prepared = await prepareErrorResponse(upstream);
+              } else if (/text\/event-stream/i.test(upstream.headers.get('content-type') ?? '')) {
+                prepared = await prepareSSE(upstream, { onError: failed });
+              } else if (upstream.ok && /application\/(?:[\w.+-]*\+)?json/i.test(upstream.headers.get('content-type') ?? '')) {
+                prepared = await prepareJSON(upstream);
+              }
+              break;
+            } catch (error) {
+              if (controller.signal.aborted) throw error;
+              // 仅在首次等待首包有效输出超时时给同一供应商一次 120 秒重试机会，不提前后移渠道；
+              // 非超时错误（如断连）或第二次仍超时则判定渠道失败并切换下一候选。
+              if (waiting.signal.aborted && pass + 1 < timeouts.length) {
+                await upstream?.body?.cancel().catch(() => undefined);
+                continue;
+              }
+              terminalError = true;
+              break;
+            } finally { clearTimeout(timer); }
+          }
+          if (terminalError) {
             failed();
             if (last) return reply(res, 502, 'Magpie 候选出口连接失败或等待响应超时，请稍后重试');
             continue;
-          } finally { clearTimeout(timer); }
+          }
           const cancel = () => prepared ? prepared.cancel() : upstream.body?.cancel().catch(() => undefined);
           if (controller.signal.aborted) { await cancel(); return; }
           const status = prepared?.status ?? upstream.status;

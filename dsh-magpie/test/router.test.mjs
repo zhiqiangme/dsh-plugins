@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { createMagpieRouter, requestHasImage, requestedEffort } from '../lib/router.js';
-import { ROUTER_PATH } from '../lib/router.js';
+import { createMagpieRouter, FIRST_OUTPUT_TIMEOUT_MS, RETRY_FIRST_OUTPUT_TIMEOUT_MS, requestHasImage, requestedEffort, ROUTER_PATH } from '../lib/router.js';
 import { resolveConfig } from '../lib/config.js';
 import { PURPOSE_HEADER, SESSION_HEADER, sessionKey } from '../lib/channel-load.js';
 
@@ -26,6 +25,11 @@ function threeChannels(splitAccounts) {
   return { models, loadQuotas, selected };
 }
 
+test('默认首个有效输出超时为首次 60 秒、同渠道重试 120 秒', () => {
+  assert.equal(FIRST_OUTPUT_TIMEOUT_MS, 60_000);
+  assert.equal(RETRY_FIRST_OUTPUT_TIMEOUT_MS, 120_000);
+});
+
 async function setup(t, options = {}) {
   const calls = [];
   const upstream = createServer(async (req, res) => {
@@ -45,7 +49,7 @@ async function setup(t, options = {}) {
   const clock = { now: Date.now() };
   const credentials = { resolve: async () => ({ value: 'secret' }) };
   const router = createMagpieRouter({ current: () => config, credentials: () => credentials, env: {}, now: () => clock.now,
-    maxBodyBytes: options.maxBodyBytes, firstOutputTimeoutMs: options.firstOutputTimeoutMs, loadQuotas: options.loadQuotas, runningSessions: options.runningSessions });
+    maxBodyBytes: options.maxBodyBytes, firstOutputTimeoutMs: options.firstOutputTimeoutMs, retryFirstOutputTimeoutMs: options.retryFirstOutputTimeoutMs, loadQuotas: options.loadQuotas, runningSessions: options.runningSessions });
   const proxy = createServer((req, res) => router.handle(req, res));
   await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
   t.after(() => {
@@ -134,7 +138,9 @@ for (const failure of ['400', '503', 'json', 'sse-before', 'sse-after', 'disconn
   const output = await title.text();
   assert.equal(title.status, failure === '400' ? 400 : 200);
   assert.deepEqual(calls.map((call) => call.body.model), failure === '400' || failure === 'sse-after'
-    ? ['a/deepseek-flash'] : ['a/deepseek-flash', 'b/deepseek-flash']);
+    ? ['a/deepseek-flash'] : failure === 'timeout'
+      ? ['a/deepseek-flash', 'a/deepseek-flash', 'b/deepseek-flash']
+      : ['a/deepseek-flash', 'b/deepseek-flash']);
   if (failure === 'sse-after') assert.match(output, /partial title/);
   assert.equal(router.channelStatus().blocked.length, 0);
   titlePhase = false;
@@ -555,23 +561,42 @@ test('已交付输出后出现余额不足不重放，下一次调用再换渠�
   assert.equal(calls.at(-1).body.model, 'b/deepseek-flash');
 });
 
-test('收到 200、角色帧和持续心跳仍受首个有效输出期限约束，一次超时即换供应商', async (t) => {
-  let canceled = false;
-  const { calls, send, clock } = await setup(t, { firstOutputTimeoutMs: 300, upstream: (_req, res, body) => {
+test('收到 200、角色帧和持续心跳仍受首个有效输出期限约束：先同渠道重试一次（加长超时），再失败才换供应商', async (t) => {
+  let canceled = 0;
+  const { calls, send, clock } = await setup(t, { firstOutputTimeoutMs: 120, retryFirstOutputTimeoutMs: 240, upstream: (_req, res, body) => {
     if (body.model.startsWith('b/')) return sse(res, answer);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write('data: {"choices":[{"delta":{"role":"assistant","content":""}}]}\n\n');
     const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 15);
-    res.on('close', () => { canceled = true; clearInterval(heartbeat); });
+    res.on('close', () => { canceled++; clearInterval(heartbeat); });
   } });
   const response = await send({ ...ask(), stream: true });
   assert.match(await response.text(), /next supplier/);
-  assert.deepEqual(calls.map((call) => call.body.model), ['a/deepseek-flash', 'b/deepseek-flash']);
+  assert.deepEqual(calls.map((call) => call.body.model), ['a/deepseek-flash', 'a/deepseek-flash', 'b/deepseek-flash']);
   // 分钟级等待不会恢复失败渠道的优先级；它保持在队尾直到每日重新排序。
   clock.now += 31_000;
   assert.match(await (await send({ ...ask(), stream: true })).text(), /next supplier/);
   assert.equal(calls.at(-1).body.model, 'b/deepseek-flash');
-  assert.equal(canceled, true, '切换时取消仍在等待的上游请求');
+  assert.equal(canceled, 2, '两次超时的上游请求均被取消');
+});
+
+test('首次超时后在同一供应商按加长超时重试成功，不切换也不后移该渠道', async (t) => {
+  let aAttempts = 0;
+  const { calls, send } = await setup(t, { firstOutputTimeoutMs: 100, retryFirstOutputTimeoutMs: 350, upstream: (_req, res, body) => {
+    if (body.model.startsWith('b/')) return sse(res, answer);
+    aAttempts += 1;
+    if (aAttempts === 1) return;
+    // 第二次等待 180ms（超过首次 100ms，低于重试 350ms）后返回，验证确实使用了更长的二次超时。
+    const timer = setTimeout(() => sse(res, { choices: [{ delta: { content: 'retried on a' } }] }), 180);
+    res.on('close', () => clearTimeout(timer));
+  } });
+  const response = await send({ ...ask(), stream: true });
+  assert.match(await response.text(), /retried on a/);
+  assert.deepEqual(calls.map((call) => call.body.model), ['a/deepseek-flash', 'a/deepseek-flash']);
+  // 渠道 A 未被后移，后续请求仍优先选 A。
+  const next = await send({ ...ask('second'), stream: true });
+  assert.match(await next.text(), /retried on a/);
+  assert.equal(calls.at(-1).body.model, 'a/deepseek-flash');
 });
 
 test('失败后先尝试其它供应商，再考虑同供应商的另一个出口', async (t) => {
