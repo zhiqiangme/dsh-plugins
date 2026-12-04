@@ -15,6 +15,9 @@ test('默认清单为空、同步默认开启且自动路由默认不路由；�
   assert.deepEqual(resolveConfig().autoRouteChannels, []);
   assert.equal(resolveConfig().autoRouteModelFilter, 'exclude', '按模型路由默认排除');
   assert.deepEqual(resolveConfig().autoRouteModels, []);
+  assert.deepEqual(resolveConfig().autoRouteCustomChannels, []);
+  assert.deepEqual(resolveConfig().autoRouteCustomModels, []);
+  assert.equal(resolveConfig({ autoRouteMode: 'custom' }).autoRouteMode, 'custom');
   assert.equal(resolveConfig({ autoRoute: true }).autoRouteMode, 'all', '兼容旧配置显式保存的 autoRoute: true');
   assert.equal(resolveConfig({ autoRoute: false }).autoRouteMode, 'off');
   assert.throws(() => resolveConfig({ autoRoute: 'yes' }), /自动路由开关/);
@@ -24,8 +27,13 @@ test('默认清单为空、同步默认开启且自动路由默认不路由；�
   assert.throws(() => resolveConfig({ autoRouteChannels: 'workbuddy' }), /自动路由渠道/);
   assert.throws(() => resolveConfig({ autoRouteChannels: [''] }), /自动路由渠道/);
   assert.throws(() => resolveConfig({ autoRouteModels: [''] }), /自动路由模型/);
+  assert.throws(() => resolveConfig({ autoRouteCustomChannels: 'workbuddy' }), /自定义路由排除渠道/);
+  assert.throws(() => resolveConfig({ autoRouteCustomChannels: [''] }), /自定义路由排除渠道/);
+  assert.throws(() => resolveConfig({ autoRouteCustomModels: [''] }), /自定义路由排除模型/);
   assert.deepEqual(resolveConfig({ autoRouteChannels: [' workbuddy ', 'workbuddy', 'qoder-cn'] }).autoRouteChannels, ['workbuddy', 'qoder-cn']);
   assert.deepEqual(resolveConfig({ autoRouteModels: [' auto:glm-5.3 ', 'auto:glm-5.3'] }).autoRouteModels, ['auto:glm-5.3']);
+  assert.deepEqual(resolveConfig({ autoRouteCustomChannels: [' trae-cn ', 'trae-cn'] }).autoRouteCustomChannels, ['trae-cn']);
+  assert.deepEqual(resolveConfig({ autoRouteCustomModels: [' auto:deepseek-v4.1-flash ', 'auto:deepseek-v4.1-flash'] }).autoRouteCustomModels, ['auto:deepseek-v4.1-flash']);
   assert.equal(resolveConfig().hideSmallContext, true, '小上下文屏蔽默认开启');
   assert.throws(() => resolveConfig({ hideSmallContext: 'yes' }), /屏蔽小上下文/);
   assert.equal(resolveConfig().hideNonVision, false, '旧配置默认不屏蔽非视觉模型');
@@ -506,4 +514,27 @@ test('按渠道与按模型混合同步：DSH 名称区分自动路由与独立�
     { provider: PROVIDER_ID, model: 'workbuddy/deepseek-v4.1-flash' },
     { provider: PROVIDER_ID, model: 'auto:deepseek-v4-pro' },
   ], '仍在自动路由中的模型保持 auto 引用');
+
+  // 切换到自定义路由：同时排除 Trae 渠道与 DeepSeek V4.1 Flash 模型，冲突时以不路由为准。
+  const customCfg = resolveConfig({
+    syncEnabled: true, autoRouteMode: 'custom',
+    autoRouteCustomChannels: ['trae-cn'],
+    autoRouteCustomModels: ['auto:deepseek-v4.1-flash'],
+    models,
+  });
+  await syncModels(customCfg, { ...options, previousConfig: byModel });
+  assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map(({ id, name }) => [id, name]), [
+    ['workbuddy/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash WorkBuddy'],
+    ['qoder-cn/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash Qoder'],
+    ['trae-cn/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash Trae'],
+    ['auto:deepseek-v4-flash', 'DeepSeek-V4-Flash'],
+    ['auto:deepseek-v4-pro', 'DeepSeek-V4-Pro'],
+  ]);
+  // 自定义路由下全部排除时零路由直连 Magpie 网关，不依赖 routeOrigin。
+  const customAllDirect = resolveConfig({
+    syncEnabled: true, autoRouteMode: 'custom',
+    autoRouteCustomChannels: ['workbuddy', 'qoder-cn', 'trae-cn'],
+    models,
+  });
+  assert.equal(withProvider({}, customAllDirect).config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:3425/v1/');
 });

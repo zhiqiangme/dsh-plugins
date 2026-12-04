@@ -528,8 +528,18 @@ test('自动路由模式与渠道/模型筛选即时保存并重写 provider，�
     'workbuddy/deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash', 'trae-cn/deepseek-v4.1-flash', 'auto:deepseek-v4-pro',
   ]);
 
+  // 自定义路由：同时排除 Qoder 渠道与 deepseek-v4-pro 模型，冲突时以不路由为准
+  const custom = await host.manager.handle({
+    action: 'patch', revision: byModel.revision,
+    patch: { autoRouteMode: 'custom', autoRouteCustomChannels: ['qoder-cn'], autoRouteCustomModels: ['auto:deepseek-v4-pro'] },
+  });
+  assert.equal(custom.sync.ok, true);
+  assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map((m) => m.id), [
+    'auto:deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash', 'workbuddy/deepseek-v4-pro', 'qoder-cn/deepseek-v4-pro',
+  ]);
+
   // 切回不路由：恢复直连 Magpie 网关
-  const disabled = await host.manager.handle({ action: 'patch', revision: byModel.revision, patch: { autoRouteMode: 'off' } });
+  const disabled = await host.manager.handle({ action: 'patch', revision: custom.revision, patch: { autoRouteMode: 'off' } });
   assert.equal(disabled.sync.ok, true);
   assert.equal(host.llm.options.config.providers[PROVIDER_ID].models.length, 5);
   assert.equal(host.llm.options.config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:3425/v1/');

@@ -15,10 +15,10 @@ export const REASONING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium'
 // 侧边栏入口：auto 只在清单还没有模型时显示，引导首次配置；always / never 固定显示或隐藏。
 export const SIDEBAR_MODES = Object.freeze(['auto', 'always', 'never']);
 export const START_MODES = Object.freeze(['web', 'tray']);
-export const AUTO_ROUTE_MODES = Object.freeze(['off', 'channel', 'model', 'all']);
+export const AUTO_ROUTE_MODES = Object.freeze(['off', 'channel', 'model', 'custom', 'all']);
 export const AUTO_ROUTE_FILTERS = Object.freeze(['include', 'exclude']);
 // 卡片上的开关和下拉改完即保存；连接设置与模型清单仍走「保存并同步」。
-export const INSTANT_FIELDS = Object.freeze(['startMode', 'autoStart', 'autoUpdate', 'dailyModels', 'closeOnExit', 'autoLightweight', 'sidebarEntry', 'syncEnabled', 'autoRoute', 'autoRouteMode', 'autoRouteChannelFilter', 'autoRouteChannels', 'autoRouteModelFilter', 'autoRouteModels', 'contextWindowLimit', 'hideSmallContext', 'smallContextLimit', 'hideNonVision']);
+export const INSTANT_FIELDS = Object.freeze(['startMode', 'autoStart', 'autoUpdate', 'dailyModels', 'closeOnExit', 'autoLightweight', 'sidebarEntry', 'syncEnabled', 'autoRoute', 'autoRouteMode', 'autoRouteChannelFilter', 'autoRouteChannels', 'autoRouteModelFilter', 'autoRouteModels', 'autoRouteCustomChannels', 'autoRouteCustomModels', 'contextWindowLimit', 'hideSmallContext', 'smallContextLimit', 'hideNonVision']);
 // 统一上下文长度上限默认值（K 按千计）；0 表示不限制。
 export const DEFAULT_CONTEXT_WINDOW_LIMIT = 500_000;
 export const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -109,6 +109,9 @@ export function resolveConfig(raw = {}) {
   const autoRouteModelFilter = value.autoRouteModelFilter ?? 'exclude';
   if (!AUTO_ROUTE_FILTERS.includes(autoRouteModelFilter)) throw new Error(`模型筛选方式只能是 ${AUTO_ROUTE_FILTERS.join('、')}`);
   const autoRouteModels = stringList(value.autoRouteModels, '自动路由模型', 512);
+  // 自定义路由默认全部参与路由，只记录显式设为「不路由」的厂商与同款模型组。
+  const autoRouteCustomChannels = stringList(value.autoRouteCustomChannels, '自定义路由排除渠道', 200);
+  const autoRouteCustomModels = stringList(value.autoRouteCustomModels, '自定义路由排除模型', 512);
   if (value.hideSmallContext !== undefined && typeof value.hideSmallContext !== 'boolean') throw new Error('屏蔽小上下文开关必须是布尔值');
   if (value.hideNonVision !== undefined && typeof value.hideNonVision !== 'boolean') throw new Error('屏蔽不支持图片的模型开关必须是布尔值');
   // K 按千计；保留旧开关，未指定阈值的旧配置继续使用 500K。
@@ -138,6 +141,7 @@ export function resolveConfig(raw = {}) {
     autoRouteMode,
     autoRouteChannelFilter, autoRouteChannels,
     autoRouteModelFilter, autoRouteModels,
+    autoRouteCustomChannels, autoRouteCustomModels,
     contextWindowLimit, hideSmallContext: value.hideSmallContext !== false, smallContextLimit, hideNonVision: value.hideNonVision === true,
     closeOnExit: value.closeOnExit === true, autoStart: value.autoStart !== false, startMode: value.startMode ?? 'web',
     autoUpdate: value.autoUpdate !== false, dailyModels: value.dailyModels !== false, autoLightweight: value.autoLightweight !== false,

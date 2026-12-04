@@ -403,3 +403,64 @@ test('按模型路由支持选择或排除同款模型组：排除 deepseek v4.1
   }));
   assert.deepEqual(previewOnly.entries.map((row) => row.id), ['a/qwen4-max', 'b/qwen4-max', 'auto:qwen4-max-preview']);
 });
+
+test('自定义路由默认全部路由，多条规则冲突时只要任一选了不路由即不路由', () => {
+  const rows = [
+    // 分组 A（workbuddy）仅有一个 DeepSeek 模型
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxTokens: 128000, input: ['text'], reasoningEfforts: ['low', 'high'] },
+    { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 800000, maxTokens: 64000, input: ['text'], reasoningEfforts: ['low'] },
+    { id: 'qoder-cn/glm-5.3', name: 'GLM-5.3', contextWindow: 1000000, maxTokens: 64000, input: ['text'], reasoningEfforts: ['low', 'high'] },
+    { id: 'trae-cn/glm-5.3', name: 'GLM-5.3', contextWindow: 200000, maxTokens: 16000, input: ['text', 'image'], reasoningEfforts: ['max'] },
+    { id: 'custom-group', name: 'Custom-2' },
+  ];
+
+  // 1) 默认空规则：全部路由（与 all 一致）。
+  const allDefault = planAutoRoute(resolveConfig({ autoRouteMode: 'custom', models: rows }));
+  assert.deepEqual(allDefault.entries.map((row) => row.id), ['auto:deepseek-v4.1-flash', 'auto:glm-5.3', 'auto:custom-2']);
+  assert.equal(allDefault.direct.size, 0);
+
+  // 2) 分组 A（workbuddy）选了路由，但下方将 DeepSeek 模型设为不路由：冲突时「不路由」优先，分组 A 实际也不路由。
+  const modelExcluded = planAutoRoute(resolveConfig({
+    autoRouteMode: 'custom', autoRouteCustomChannels: [], autoRouteCustomModels: ['auto:deepseek-v4.1-flash'], models: rows,
+  }));
+  assert.deepEqual(modelExcluded.entries.map((row) => row.id), [
+    'workbuddy/deepseek-v4.1-flash',
+    'qoder-cn/deepseek-v4.1-flash',
+    'auto:glm-5.3',
+    'auto:custom-2',
+  ]);
+  assert.deepEqual([...modelExcluded.direct], ['workbuddy/deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash']);
+  assert.deepEqual(modelExcluded.routes.get('auto:glm-5.3').map((row) => row.id), ['qoder-cn/glm-5.3', 'trae-cn/glm-5.3']);
+
+  // 3) 同时将 Trae 设为不路由、DeepSeek 设为不路由：Trae 的 GLM-5.3 也单拎出去且不污染剩余 GLM-5.3 的能力。
+  const combined = planAutoRoute(resolveConfig({
+    autoRouteMode: 'custom',
+    autoRouteCustomChannels: ['trae-cn'],
+    autoRouteCustomModels: ['auto:deepseek-v4.1-flash', 'auto:custom-2'],
+    models: rows,
+  }));
+  assert.deepEqual(combined.entries.map((row) => row.id), [
+    'workbuddy/deepseek-v4.1-flash',
+    'qoder-cn/deepseek-v4.1-flash',
+    'auto:glm-5.3',
+    'trae-cn/glm-5.3',
+    'custom-group',
+  ]);
+  assert.deepEqual([...combined.direct], ['workbuddy/deepseek-v4.1-flash', 'qoder-cn/deepseek-v4.1-flash', 'trae-cn/glm-5.3', 'custom-group']);
+  assert.deepEqual(combined.routes.get('auto:glm-5.3').map((row) => row.id), ['qoder-cn/glm-5.3']);
+  const glmEntry = combined.entries.find((row) => row.id === 'auto:glm-5.3');
+  assert.equal(glmEntry.contextWindow, 1000000);
+  assert.equal(glmEntry.maxTokens, 64000);
+  assert.deepEqual(glmEntry.input, ['text']);
+  assert.deepEqual(glmEntry.reasoningEfforts, ['low', 'high']);
+
+  // 4) 所有条目都命中不路由时，routes 为空、全部转为直连。
+  const noneRouted = planAutoRoute(resolveConfig({
+    autoRouteMode: 'custom',
+    autoRouteCustomChannels: ['workbuddy', 'qoder-cn', 'trae-cn'],
+    autoRouteCustomModels: ['auto:custom-2'],
+    models: rows,
+  }));
+  assert.equal(noneRouted.routes.size, 0);
+  assert.equal(noneRouted.direct.size, rows.length);
+});

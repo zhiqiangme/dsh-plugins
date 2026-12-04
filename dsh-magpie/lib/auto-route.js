@@ -206,14 +206,14 @@ function buildAutoGroups(rows, positions, { legacyIds = false, legacyGrouping = 
 }
 
 /**
- * 把当前勾选按自动路由模式（不路由 / 按渠道 / 按模型 / 全部路由）转换成 DSH 条目和转发候选。
+ * 把当前勾选按自动路由模式（不路由 / 按渠道 / 按模型 / 自定义路由 / 全部路由）转换成 DSH 条目和转发候选。
  * 参与路由的条目按同款合并写入 routes，未参与的条目作为直连条目保留在 direct，两者按首次出现位置交错排序。
  *
  * ID 取实际模型名（`auto:kimi-k3.1-pro`），不再用内部别名，方便在 DSH 里对照。
  * 同名但不同款的条目使用候选原始 ID 的哈希后缀：取消、删除或重排另一组都不能让本组复用旧引用。
  * legacyIds 只用于读取本次改动前的 `-2` / `-3` 引用，新写入一律使用稳定后缀。
  * legacyGrouping 保留旧版误拆分或误合并的分组规则，只用于引用迁移，不用于新写入或请求选路。
- * all 为 true 时忽略当前模式，按全部已勾选模型计算完整同款分组（用于「按模型路由」候选项及旧引用迁移）。
+ * all 为 true 时忽略当前模式，按全部已勾选模型计算完整同款分组（用于「按模型路由」「自定义路由」候选项及旧引用迁移）。
  */
 export function planAutoRoute(config, { legacyIds = false, legacyGrouping = false, all = false } = {}) {
   const positions = new Map(config.models.map((row, index) => [row, index]));
@@ -234,6 +234,29 @@ export function planAutoRoute(config, { legacyIds = false, legacyGrouping = fals
       const provider = modelProvider(row);
       const routed = provider ? (exclude ? !selected.has(provider) : selected.has(provider)) : exclude;
       (routed ? routedRows : directRows).push(row);
+    }
+    const grouped = buildAutoGroups(routedRows, positions, { legacyIds, legacyGrouping });
+    const items = [
+      ...grouped.entries.map((entry) => ({ pos: positions.get(grouped.routes.get(entry.id)[0]), entry })),
+      ...directRows.map((row) => ({ pos: positions.get(row), entry: row })),
+    ].sort((a, b) => a.pos - b.pos);
+    return { entries: items.map((item) => item.entry), routes: grouped.routes, direct: new Set(directRows.map((row) => row.id)) };
+  }
+  if (mode === 'custom') {
+    // 自定义路由默认全部参与路由；厂商与模型规则冲突时「不路由」优先，任一命中不路由即按直连单独使用。
+    const full = buildAutoGroups(enabled, positions, { legacyIds, legacyGrouping });
+    const excludedChannels = new Set(config.autoRouteCustomChannels ?? []);
+    const excludedModels = new Set(config.autoRouteCustomModels ?? []);
+    const groupByRow = new Map();
+    for (const [groupId, members] of full.routes) {
+      for (const member of members) groupByRow.set(member, groupId);
+    }
+    const routedRows = [], directRows = [];
+    for (const row of enabled) {
+      const provider = modelProvider(row);
+      const groupId = groupByRow.get(row);
+      const excluded = (provider && excludedChannels.has(provider)) || (groupId && excludedModels.has(groupId));
+      (excluded ? directRows : routedRows).push(row);
     }
     const grouped = buildAutoGroups(routedRows, positions, { legacyIds, legacyGrouping });
     const items = [

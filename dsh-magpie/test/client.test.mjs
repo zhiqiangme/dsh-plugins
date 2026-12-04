@@ -372,6 +372,97 @@ test('自动路由页支持不路由、按渠道路由、按模型路由与全�
   assert.equal(client.states[1], true);
 });
 
+test('自定义路由同时展示已勾选厂商与模型，每行默认路由且冲突时以不路由优先', async () => {
+  const calls = [];
+  // 分组 A（WorkBuddy）仅勾选一个 DeepSeek 模型；Qoder 与 Trae 勾选 DeepSeek 和 GLM。
+  let saved = resolveConfig({ syncEnabled: true, models: [
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'qoder-cn/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'qoder-cn/glm-5.3', name: 'GLM-5.3' },
+    { id: 'trae-cn/glm-5.3', name: 'GLM-5.3' },
+    { id: 'zcode/disabled-model', name: 'Disabled', enabled: false },
+  ] });
+  const client = clientHarness(view(saved), async (_url, options) => {
+    const body = JSON.parse(options.body); calls.push(body);
+    saved = resolveConfig({ ...saved, ...body.patch });
+    return response({ ...view(saved), revision: `revision-${calls.length + 1}`, sync: { ok: true, count: 3 } });
+  });
+  field(client.render(), '显示名称').props.onChange({ target: { value: 'DeepSeek V4.1 Flash' } });
+  const previewBadges = () => nodes(client.render(), (n) => n.props.className === 'route-preview-item')
+    .map((item) => [nodes(item, (n) => n.props.className === 'route-preview-name')[0].children[0], nodes(item, (n) => n.props.className?.includes('badge'))[0].children[0]]);
+  const conflictTexts = () => nodes(client.render(), (n) => n.props.className?.includes('route-conflict')).map((n) => n.children[0]);
+
+  client.tab('自动路由');
+  await choose(client.render(), '自动路由模式', '自定义路由').props.onClick();
+  assert.deepEqual(calls[0], { action: 'patch', patch: { autoRouteMode: 'custom' }, revision: 'revision-one' });
+  assert.equal(control(client.render(), '厂商 ZCode'), undefined, '未勾选模型的厂商不出现');
+
+  // 默认全部选择「路由」
+  for (const aria of ['厂商 WorkBuddy', '厂商 Qoder', '厂商 Trae', '模型 DeepSeek V4.1 Flash', '模型 GLM-5.3']) {
+    assert.equal(choose(client.render(), aria, '路由').props['aria-checked'], true, `${aria} 默认选择路由`);
+  }
+  assert.deepEqual(previewBadges(), [
+    ['DeepSeek V4.1 Flash', '自动路由'],
+    ['GLM-5.3', '自动路由'],
+  ]);
+  // 重复点击当前已选项不触发冗余请求
+  const beforeNoop = calls.length;
+  await choose(client.render(), '厂商 WorkBuddy', '路由').props.onClick();
+  assert.equal(calls.length, beforeNoop);
+
+  // 规则冲突：WorkBuddy 保持「路由」，下方将 DeepSeek 设为「不路由」→ WorkBuddy 实际不路由并显示提示
+  await choose(client.render(), '模型 DeepSeek V4.1 Flash', '不路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: ['auto:deepseek-v4.1-flash'] });
+  assert.equal(choose(client.render(), '厂商 WorkBuddy', '路由').props['aria-checked'], true, '厂商自身规则保持路由');
+  assert.equal(choose(client.render(), '模型 DeepSeek V4.1 Flash', '不路由').props['aria-checked'], true);
+  assert.deepEqual(conflictTexts(), [
+    '1 / 2 个模型实际路由（其余受模型规则不路由）',
+    '所含模型均设为不路由，实际不路由',
+  ]);
+  assert.deepEqual(previewBadges(), [
+    ['DeepSeek-V4.1-Flash WorkBuddy', '单独使用'],
+    ['DeepSeek-V4.1-Flash Qoder', '单独使用'],
+    ['GLM-5.3', '自动路由'],
+  ]);
+
+  // 再将 Trae 设为「不路由」→ GLM-5.3 仅剩 Qoder 路由，Trae 的 GLM-5.3 单独使用
+  await choose(client.render(), '厂商 Trae', '不路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomChannels: ['trae-cn'] });
+  assert.ok(conflictTexts().includes('1 / 2 个出口实际路由'));
+  assert.deepEqual(previewBadges(), [
+    ['DeepSeek-V4.1-Flash WorkBuddy', '单独使用'],
+    ['DeepSeek-V4.1-Flash Qoder', '单独使用'],
+    ['GLM-5.3', '自动路由'],
+    ['GLM-5.3 Trae', '单独使用'],
+  ]);
+
+  // 前端 planAutoRoutePreview 与服务端 planAutoRoute 在自定义模式下结果一致
+  const serverPlan = planAutoRoute(saved);
+  const preview = client.module.planAutoRoutePreview(saved, PROVIDER_NAMES);
+  assert.deepEqual(preview.entries.map((e) => e.id), serverPlan.entries.map((e) => e.id));
+  assert.equal(preview.routedCount, serverPlan.routes.size);
+  assert.equal(preview.directCount, serverPlan.direct.size);
+
+  // 厂商全部不路由 → 所有模型受厂商规则不路由
+  await control(client.render(), '厂商全部不路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomChannels: ['trae-cn', 'qoder-cn', 'workbuddy'] });
+  assert.ok(conflictTexts().includes('所属厂商均设为不路由，实际不路由'));
+  assert.equal(previewBadges().every(([, badge]) => badge === '单独使用'), true);
+
+  // 恢复厂商全部路由与模型全部路由（搜索筛选时仅作用于可见模型）
+  await control(client.render(), '厂商全部路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomChannels: [] });
+  control(client.render(), '搜索已勾选模型或渠道').props.onChange({ target: { value: 'GLM' } });
+  await control(client.render(), '模型全部不路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: ['auto:deepseek-v4.1-flash', 'auto:glm-5.3'] });
+  await control(client.render(), '模型全部路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: ['auto:deepseek-v4.1-flash'] }, '带搜索条件时仅恢复匹配模型');
+  control(client.render(), '搜索已勾选模型或渠道').props.onChange({ target: { value: '' } });
+  await control(client.render(), '模型全部路由').props.onClick();
+  assert.deepEqual(calls.at(-1).patch, { autoRouteCustomModels: [] });
+  assert.equal(client.states[1], true, '自定义路由即时保存不丢失模型页未保存状态');
+});
+
 test('前端同款模型分组与服务端 planAutoRoute 保持一致', () => {
   const client = clientHarness(view());
   const rows = [
