@@ -614,16 +614,20 @@ window.__ModuleLoader__.load({
       const rounded = value >= 100_000 ? Math.round(value / 100_000) * 100_000 : Math.round(value / 1000) * 1000;
       return rounded >= 1_000_000 ? `${Math.round(rounded / 1_000_000)}M` : `${rounded / 1000}K`;
     }
-    function normalizeDisplayName(name) {
+    const MINIMAX_ID = /(?:^|[/_-])minimax(?:$|[/_-])/i;
+    const MINIMAX_SHORT_MODEL = /^m(?=\d+(?:\.\d+)*(?=$|[\s(_-]))/i;
+    function normalizeDisplayName(name, id = '') {
       // 与服务端保持相同别名规则；仅影响展示及排序，不改写上游名称或完整路由 ID。
-      return name.replace(/^deepseek[\s_-]+(?:v4\.1[\s_-]+)?flash(?=$|[\s(_-])/i, 'DeepSeek V4.1 Flash')
-        .replace(/^hy4-flash(?=$|[\s(_-])/i, 'Hy4-Flash')
+      let text = String(name ?? '').trim();
+      if (id && MINIMAX_ID.test(id)) text = text.replace(MINIMAX_SHORT_MODEL, 'MiniMax M');
+      return text.replace(/^deepseek[\s_-]+(?:v4\.1[\s_-]+)?flash(?=$|[\s(_-])/i, 'DeepSeek V4.1 Flash')
+        .replace(/^hy4[\s_-]+flash(?=$|[\s(_-])/i, 'Hy4-Flash')
         .replace(/\s*[（(]?\s*预览版\s*[)）]?/g, ' Preview')
         .replace(/([-\s_(])([a-z])/g, (_match, separator, letter) => separator + letter.toUpperCase()).trim();
     }
     // 简称由服务端统一提供；本地派生名称让编辑 ID / 名称时立即预览，不改写手工输入。
     function modelNameParts(row, providers = {}) {
-      const name = normalizeDisplayName(row.name || row.id || '');
+      const name = normalizeDisplayName(row.name || row.id || '', row.id);
       const provider = row.id?.includes('/') ? row.id.split('/')[0] : '';
       const supplier = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
       if (!supplier) return { base: name, suffix: '' };
@@ -637,7 +641,8 @@ window.__ModuleLoader__.load({
       return base ? (suffix ? `${base} ${suffix}` : base) : suffix;
     }
     function withoutFreeLabel(name) {
-      return name.replace(/(?:[\s_-]+|\s*[（(])free[)）]?(?=$|\s*[（(]max[)）]$)/gi, '').trim();
+      const next = name.replace(/(?:[\s_-]*[（(]\s*free\s*[)）]|[\s_-]+free)(?=$|[\s_-]*[（(]\s*max\s*[)）]$)/gi, '').trim();
+      return next || name.trim();
     }
     function dshModelName(row, providers = {}) {
       const { base, suffix } = modelNameParts(row, providers);
@@ -656,10 +661,14 @@ window.__ModuleLoader__.load({
     // 与服务端 lib/auto-route.js 保持一致的同款分组规则，供「按模型路由」和 DSH 预览在草稿态实时计算。
     const AUTO_PREFIX = 'auto:';
     const MODEL_VERSION_SUFFIX = /-(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
-    const MODEL_TIER_SUFFIX = /(?<=[a-z0-9])[-_]?(free|std)$/i;
+    const MODEL_TIER_SUFFIX = /(?<=[a-z0-9])(?:[-_]?[(（]\s*(?:free|std)\s*[)）]|[-_]?(?:free|std))$/i;
     const MODEL_PREVIEW_SUFFIX = /[-_\s]*[(（]?\s*(preview|预览版)\s*[)）]?$/i;
     const MODEL_PREVIEW_MARKER = /(?:^|[-_\s(（])(?:preview|预览版)(?=$|[-_\s)）])/i;
-    const MODEL_TIER_MARKER = /\s*[(（]\s*max\s*[)）]$/i;
+    const MODEL_TIER_MARKER = /[-_\s]*[(（]\s*max\s*[)）]$/i;
+    const MODEL_FREE_MARKER = /[-_\s]*[(（]\s*free\s*[)）]$/i;
+    const MINIMAX_PROVIDER = /^minimax(?:[-_]|$)/i;
+    const MINIMAX_SHORT_ID = /^m(?=\d+(?:\.\d+)*(?=$|[-_]))/i;
+    const XIAOMI_MIMO_PREFIX = /^xiaomi[\s_-]+(?=mimo(?=$|[\s_.-]))/i;
     const VERSIONLESS_MODEL_NAMES = new Set(['seed-evolving']);
     const MODEL_AUTO_MARKER = /[-_\s]+auto(?=[-_\s]+max$|$)/i;
     const MODEL_NAME_ALIASES = new Map([['豆包-2.1-pro', 'Seed-2.1-Pro'], ['doubao-seed-2.1-pro', 'Seed-2.1-Pro']]);
@@ -671,15 +680,27 @@ window.__ModuleLoader__.load({
       let text = String(id ?? '').trim();
       if (text.startsWith(AUTO_PREFIX)) text = text.slice(AUTO_PREFIX.length);
       const slash = text.indexOf('/');
+      const provider = slash > 0 ? text.slice(0, slash) : '';
       if (slash >= 0) text = text.slice(slash + 1);
-      return text.toLowerCase().replace(MODEL_VERSION_SUFFIX, '').replace(MODEL_TIER_SUFFIX, '')
-        .replace(MODEL_PREVIEW_SUFFIX, '-preview').replace(MODEL_AUTO_MARKER, '');
+      text = text.toLowerCase();
+      if (MINIMAX_PROVIDER.test(provider)) text = text.replace(MINIMAX_SHORT_ID, 'minimax-m');
+      text = text.replace(XIAOMI_MIMO_PREFIX, '');
+      const key = text.replace(MODEL_VERSION_SUFFIX, '').replace(MODEL_TIER_SUFFIX, '')
+        .replace(MODEL_VERSION_SUFFIX, '').replace(MODEL_PREVIEW_SUFFIX, '-preview').replace(MODEL_AUTO_MARKER, '');
+      return key.replace(/-+$/, '') || key;
     }
     function autoBaseName(row) {
       const name = modelNameParts(row, {}).base.replace(MODEL_TIER_MARKER, '').trim();
       const text = name.includes('/') ? autoBareId(row) : name;
       const base = /[a-z0-9]/i.test(text) ? text : autoBareId(row);
-      let clean = base.replace(MODEL_AUTO_MARKER, '').replace(MODEL_PREVIEW_SUFFIX, '-Preview');
+      let clean = normalizeDisplayName(base, row.id).replace(XIAOMI_MIMO_PREFIX, '');
+      let previous;
+      do {
+        previous = clean;
+        clean = clean.replace(MODEL_TIER_MARKER, '').replace(MODEL_FREE_MARKER, '').trim();
+      } while (clean !== previous);
+      clean = clean.replace(MODEL_AUTO_MARKER, '').replace(MODEL_PREVIEW_SUFFIX, '-Preview');
+      clean = clean.replace(/-+$/, '').trim() || clean;
       if (autoIsPreview(row) && !MODEL_PREVIEW_MARKER.test(clean)) clean += '-Preview';
       return MODEL_NAME_ALIASES.get(clean.toLowerCase().replace(/[\s_]+/g, '-')) ?? clean;
     }
@@ -687,7 +708,7 @@ window.__ModuleLoader__.load({
       return autoBaseName(row).toLowerCase().replace(/[\s_]+/g, '-').replace(MODEL_VERSION_SUFFIX, '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
     }
     function autoNameKey(row) {
-      const text = autoEntrySlug(row).replace(MODEL_TIER_SUFFIX, '').replace(MODEL_PREVIEW_SUFFIX, '-preview');
+      const text = autoEntrySlug(row).replace(MODEL_TIER_SUFFIX, '').replace(MODEL_VERSION_SUFFIX, '').replace(MODEL_PREVIEW_SUFFIX, '-preview');
       return /\d/.test(text) || VERSIONLESS_MODEL_NAMES.has(text) ? text : '';
     }
     function groupAutoRouteModels(rows, serverGroups = []) {
@@ -804,7 +825,7 @@ window.__ModuleLoader__.load({
       if (name === row.id && slash > 0) name = row.id.slice(slash + 1);
       // 展示名称可能已经带供应商后缀；分类和排序都只取模型本名。
       if (supplier && name.toLowerCase().endsWith(` ${supplier.toLowerCase()}`)) name = name.slice(0, -supplier.length - 1).trimEnd();
-      return { name: normalizeDisplayName(name), supplier };
+      return { name: normalizeDisplayName(name, row.id), supplier };
     }
     function sortModelIndexes(rows, mode, providers = {}) {
       const keys = rows.map((row, index) => ({ index, ...modelKeys(row, providers) }));
@@ -814,15 +835,17 @@ window.__ModuleLoader__.load({
     }
     function modelFamilyName(name) {
       if (!name) return '';
+      // 品牌前缀带子品牌时识别核心系列（如 Xiaomi MiMo-V2.6-Pro → MiMo）。
+      const trimmed = name.replace(XIAOMI_MIMO_PREFIX, '');
       // 系列取版本号前的品牌：DeepSeek V4.1、GLM-5.3、Hy4、Qwen3、Step-5 都归为各自系列。
-      const version = /^([a-z][a-z0-9]*?)(?:[\s_-]+v?\d|v?\d)/i.exec(name);
+      const version = /^([a-z][a-z0-9]*?)(?:[\s_-]+v?\d|v?\d)/i.exec(trimmed);
       // Kimi-K3、Claude-Sonnet 等子系列在前面的名称没有数字时，取首个名称段作为系列。
-      return version?.[1] || name.split(/[\s_-]/, 1)[0].trim();
+      return version?.[1] || trimmed.split(/[\s_-]/, 1)[0].trim();
     }
     // 只给主流系列单独设项；内部代号、档位名和实验名归“其他”，避免筛选下拉被别名刷屏。
     const COMMON_MODEL_FAMILIES = new Set(['deepseek', 'glm', 'kimi', 'minimax', 'mimo', 'longcat', 'doubao', 'qwen', 'claude', 'gpt', 'gemini', 'step', 'hy', 'hunyuan', 'mistral', 'llama', 'codex', 'grok', 'commandcode', 'openai']);
-    // Seed 与中文“豆包”都是 Doubao 系列；只归一分类标签，不改写上游显示名。
-    const FAMILY_LABELS = new Map([['seed', 'Doubao'], ['doubao', 'Doubao'], ['豆包', 'Doubao']]);
+    // Seed 与中文“豆包”都是 Doubao 系列，固定 MiMo / MiniMax 品牌拼写；只归一分类标签，不改写上游显示名。
+    const FAMILY_LABELS = new Map([['seed', 'Doubao'], ['doubao', 'Doubao'], ['豆包', 'Doubao'], ['mimo', 'MiMo'], ['minimax', 'MiniMax']]);
     function modelCategory(row, mode, providers, emptyLabels) {
       const keys = modelKeys(row, providers);
       const family = modelFamilyName(keys.name);

@@ -383,6 +383,40 @@ test('Auto 与豆包 Pro 别名合并后迁移旧引用，高速版引用不改�
   }
 });
 
+test('Hy4-Flash (Free)、MiniMax M4 与 Xiaomi MiMo 合并及改名后迁移旧引用，DSH 名称无尾随连字符', async () => {
+  const config = resolveConfig({ autoRoute: true, models: [
+    { id: 'workbuddy/hy4_flash_free', name: 'Hy4-Flash (Free)' },
+    { id: 'trae-cn/hy4-flash-max', name: 'Hy4-Flash (Max)' },
+    { id: 'minimax-code/MiniMax-M4', name: 'M4' },
+    { id: 'workbuddy/xiaomi-mimo-v2.6-pro', name: 'Xiaomi MiMo-V2.6-Pro' },
+    { id: 'mimo-app/mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
+  ] });
+  const host = fakeHost(config);
+  const legacy = planAutoRoute(config, { legacyGrouping: true });
+  assert.deepEqual(legacy.entries.map((row) => row.id), [
+    'auto:hy4-flash-(free)', 'auto:hy4-flash', 'auto:m4', 'auto:xiaomi-mimo-v2.6-pro', 'auto:mimo-v2.6-pro',
+  ]);
+  host.llm.options.config.providers[PROVIDER_ID] = { apiKeyEnv: KEY_REF, models: legacy.entries };
+  host.llm.options.config.defaultModel = { provider: PROVIDER_ID, model: 'auto:hy4-flash-(free)' };
+  host.llm.options.config.allowedModels = [
+    'auto:hy4-flash-(free)', 'auto:hy4-flash', 'auto:m4', 'auto:xiaomi-mimo-v2.6-pro', 'auto:mimo-v2.6-pro',
+  ].map((model) => ({ provider: PROVIDER_ID, model }));
+  const options = { editor: host.editor, credentials: host.services.credentials, env: {}, routeOrigin: 'http://127.0.0.1:9876' };
+  for (let i = 0; i < 2; i++) {
+    await syncModels(config, options);
+    assert.deepEqual(host.llm.options.config.providers[PROVIDER_ID].models.map(({ id, name }) => [id, name]), [
+      ['auto:hy4-flash', 'Hy4-Flash'],
+      ['auto:minimax-m4', 'MiniMax-M4'],
+      ['auto:mimo-v2.6-pro', 'MiMo-V2.6-Pro'],
+    ]);
+    assert.deepEqual(host.llm.options.config.defaultModel, { provider: PROVIDER_ID, model: 'auto:hy4-flash' });
+    assert.deepEqual(host.llm.options.config.allowedModels.map((m) => m.model), [
+      'auto:hy4-flash', 'auto:minimax-m4', 'auto:mimo-v2.6-pro',
+    ]);
+    assert.deepEqual(host.own.options.config, config, '不改写保存的模型名称、ID 或勾选');
+  }
+});
+
 test('旧数字后缀与真实模型名碰撞时按 provider 实际方案迁移', async () => {
   const rows = [
     { id: 'trae-cn/file_search_agent', name: 'search_agent_qwen_fast' },

@@ -385,6 +385,13 @@ test('前端同款模型分组与服务端 planAutoRoute 保持一致', () => {
     { id: 'doubao-work/doubao-2.1-pro', name: '豆包 2.1 Pro', enabled: true },
     { id: 'trae-cn/Doubao-Seed-2.1-Pro', name: 'Seed-2.1-Pro-0915', enabled: true },
     { id: 'opencode-zen-free/longcat-2.5-free', name: 'LongCat 2.5 Free', enabled: true },
+    { id: 'minimax-code/m4', name: 'M4', enabled: true },
+    { id: 'minimax-code/m3.1-flash', name: 'M3.1-Flash', enabled: true },
+    { id: 'opencode-zen-free/minimax-m3.1-flash-free', name: 'MiniMax M3.1 Flash Free', enabled: true },
+    { id: 'workbuddy/xiaomi-mimo-v2.6-pro', name: 'Xiaomi MiMo-V2.6-Pro', enabled: true },
+    { id: 'mimo-app/mimo-v2.6-pro', name: 'MiMo-V2.6-Pro', enabled: true },
+    { id: 'workbuddy/hy4-flash-free', name: 'Hy4-Flash (Free)', enabled: true },
+    { id: 'trae-cn/hy4-flash-max', name: 'Hy4-Flash (Max)', enabled: true },
     { id: 'workbuddy/disabled', name: 'Disabled', enabled: false },
   ];
   const server = planAutoRoute(resolveConfig({ autoRouteMode: 'all', models: rows }));
@@ -1178,6 +1185,36 @@ test('Seed、中文豆包与 doubao-* 归入同一 Doubao 分类，保留名称�
   assert.deepEqual(client.states[0].config.models, original, '分类不改写名称、ID 或勾选');
 });
 
+test('MiniMax Code 的 M3/M4/M3.1 归入 MiniMax 并规范命名，Xiaomi MiMo-V2.6-Pro 归入 MiMo', () => {
+  const client = clientHarness(view({ hideSmallContext: false, models: [
+    { id: 'minimax-code/m4', name: 'M4', contextWindow: 400000, enabled: false },
+    { id: 'minimax-code/m3', name: 'M3', contextWindow: 500000, enabled: false },
+    { id: 'minimax-code/m3.1-flash', name: 'M3.1-Flash', contextWindow: 500000, enabled: false },
+    { id: 'workbuddy/xiaomi-mimo-v2.6-pro', name: 'Xiaomi MiMo-V2.6-Pro', contextWindow: 500000, enabled: false },
+    { id: 'mimo-app/mimo-v2.6-pro', name: 'MiMo-V2.6-Pro', contextWindow: 500000, enabled: false },
+    { id: 'workbuddy/auto', name: 'Auto', contextWindow: 200000, enabled: false },
+  ] }));
+  const original = structuredClone(client.states[0].config.models);
+  const options = nodes(control(client.render(), '按模型分类'), (n) => n.type === 'option').map((n) => n.children[0]);
+  assert.deepEqual(options, ['全部模型', 'MiMo', 'MiniMax', '其他'], 'MiniMax 与 Xiaomi MiMo 不再落入其他');
+
+  const selectCategory = (value) => control(client.render(), '按模型分类').props.onChange({ target: { value } });
+  const visibleLabels = () => nodes(client.render(), (n) => n.props.className === 'model-name').map((n) => n.children[0]);
+  const visibleIds = () => nodes(client.render(), (n) => n.props.className === 'model-select').map((n) => n.props.title);
+
+  selectCategory('minimax');
+  assert.deepEqual(visibleIds(), ['minimax-code/m4', 'minimax-code/m3', 'minimax-code/m3.1-flash']);
+  assert.deepEqual(visibleLabels(), ['MiniMax M4', 'MiniMax M3', 'MiniMax M3.1-Flash']);
+
+  selectCategory('mimo');
+  assert.deepEqual(visibleIds(), ['workbuddy/xiaomi-mimo-v2.6-pro', 'mimo-app/mimo-v2.6-pro']);
+  assert.deepEqual(visibleLabels(), ['Xiaomi MiMo-V2.6-Pro WorkBuddy', 'MiMo-V2.6-Pro MiMo']);
+
+  selectCategory('__other__');
+  assert.deepEqual(visibleIds(), ['workbuddy/auto'], '其他分类中不再包含 MiniMax 与 Xiaomi MiMo');
+  assert.deepEqual(client.states[0].config.models, original, '分类与展示命名不改写保存的模型配置');
+});
+
 test('未填写的空白草稿行归入其他，下拉不再单独出现新模型分类', () => {
   const client = clientHarness(view({ models: [{ id: 'workbuddy/glm', name: 'GLM-5.3', enabled: false }] }));
   // 空白行只存在于未保存草稿（手动添加后未填写），保存校验会拒绝空 ID。
@@ -1258,7 +1295,8 @@ test('模型系列按版本号前的品牌识别，非通用代号统一归入�
   for (const [name, family] of [
     ['DeepSeek V4.1 Flash', 'DeepSeek'], ['DeepSeek-V4-Pro', 'DeepSeek'],
     ['GLM-5.3', 'GLM'], ['GLM-5v-Turbo', 'GLM'], ['Hy4 CN', 'Hy'],
-    ['Kimi-K3.1-Pro', 'Kimi'], ['Step-5-Preview', 'Step'], ['Claude-Sonnet-4.5', 'Claude'], ['', ''],
+    ['Kimi-K3.1-Pro', 'Kimi'], ['Step-5-Preview', 'Step'], ['Claude-Sonnet-4.5', 'Claude'],
+    ['Xiaomi MiMo-V2.6-Pro', 'MiMo'], ['MiniMax M3.1-Flash', 'MiniMax'], ['', ''],
   ]) assert.equal(modelFamilyName(name), family, name || '空白模型');
   const uncommon = ['标准', '高级', '智速模式', 'Beam', 'Big', 'browser', 'computer', 'explore', 'Fast', 'Flint', 'Iceman', 'Inkling'];
   const options = categoryOptions([...uncommon, 'DeepSeek-V4-Pro', 'GLM-5.3'].map((name, index) => ({ id: `p/${index}`, name })), 'model', {}, { model: '新模型', provider: '未指定供应商', other: '其他' });

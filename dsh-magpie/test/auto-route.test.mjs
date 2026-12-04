@@ -23,6 +23,51 @@ test('合并键按裸模型 ID，忽略供应商、大小写、月日快照与�
   assert.equal(routeKey('trae-cn/kimi-k3-auto-max'), 'kimi-k3-max');
   assert.equal(routeKey('custom/auto'), 'auto', '独立的 auto 是路由名，不是后缀');
   assert.equal(routeKey('custom/auto-model-2'), 'auto-model-2', '名称中间的 auto 不移除');
+  assert.equal(routeKey('minimax-code/m4'), 'minimax-m4');
+  assert.equal(routeKey('minimax-code/M3.1-Flash'), 'minimax-m3.1-flash');
+  assert.equal(routeKey('minimax-code/m4', { legacyGrouping: true }), 'm4');
+  assert.equal(routeKey('workbuddy/xiaomi-mimo-v2.6-pro'), 'mimo-v2.6-pro');
+  assert.equal(routeKey('workbuddy/xiaomi-mimo-v2.6-pro', { legacyGrouping: true }), 'xiaomi-mimo-v2.6-pro');
+  assert.equal(routeKey('workbuddy/hy4-flash-(free)'), 'hy4-flash');
+  assert.equal(routeKey('workbuddy/hy4-flash-1017-free'), 'hy4-flash');
+});
+
+test('Hy4-Flash 括号 Free / Max / 空格下划线变体合并为同一组，不产生尾随连字符', () => {
+  const rows = [
+    { id: 'workbuddy/hy4_flash_free', name: 'Hy4-Flash (Free)' },
+    { id: 'trae-cn/hy4-flash-max', name: 'Hy4-Flash (Max)' },
+    { id: 'qoder-cn/hy4_flash', name: 'hy4_flash（Free）' },
+    { id: 'codearts/hy4-flash', name: 'Hy4 Flash' },
+  ];
+  for (const models of [rows, [...rows].reverse()]) {
+    const planned = planAutoRoute(config(models));
+    assert.deepEqual(planned.entries.map(({ id, name }) => [id, name]), [['auto:hy4-flash', 'Hy4-Flash']]);
+    assert.deepEqual(planned.routes.get('auto:hy4-flash').map((row) => row.id), models.map((row) => row.id));
+  }
+  assert.equal(planAutoRoute(config(rows.slice(0, 2)), { legacyGrouping: true }).routes.size, 2, '旧分组规则保留拆分状态用于引用迁移');
+});
+
+test('MiniMax 渠道 M3/M4/M3.1 与 Xiaomi MiMo-V2.6-Pro 跨渠道正确合并并规范命名', () => {
+  const rows = [
+    { id: 'minimax-code/m4', name: 'M4' },
+    { id: 'minimax-code/m3', name: 'M3' },
+    { id: 'minimax-code/m3.1-flash', name: 'M3.1-Flash' },
+    { id: 'opencode-zen-free/minimax-m3.1-flash-free', name: 'MiniMax M3.1 Flash Free' },
+    { id: 'trae-cn/minimax-m3.1-flash-max', name: 'MiniMax-M3.1-Flash (Max)' },
+    { id: 'workbuddy/xiaomi-mimo-v2.6-pro', name: 'Xiaomi MiMo-V2.6-Pro' },
+    { id: 'mimo-app/mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
+  ];
+  for (const models of [rows, [...rows].reverse()]) {
+    const planned = planAutoRoute(config(models));
+    assert.deepEqual(planned.entries.map(({ id, name }) => [id, name]).sort((a, b) => a[0].localeCompare(b[0])), [
+      ['auto:mimo-v2.6-pro', 'MiMo-V2.6-Pro'],
+      ['auto:minimax-m3', 'MiniMax-M3'],
+      ['auto:minimax-m3.1-flash', 'MiniMax-M3.1-Flash'],
+      ['auto:minimax-m4', 'MiniMax-M4'],
+    ]);
+    assert.equal(planned.routes.get('auto:minimax-m3.1-flash').length, 3);
+    assert.equal(planned.routes.get('auto:mimo-v2.6-pro').length, 2);
+  }
 });
 
 test('Qwen4 Max 与 Preview 各自跨渠道合并，反排清单也不会混合出口', () => {

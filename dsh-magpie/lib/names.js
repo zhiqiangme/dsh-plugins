@@ -17,19 +17,25 @@ export const PROVIDER_NAMES = Object.freeze({
   qwenwork: 'QwenWork',
 });
 
-export function normalizeDisplayName(name) {
+// MiniMax 渠道常返回裸型号名（M3 / M4 / M3.1-Flash），按 ID 识别后补齐品牌前缀。
+const MINIMAX_ID = /(?:^|[/_-])minimax(?:$|[/_-])/i;
+const MINIMAX_SHORT_MODEL = /^m(?=\d+(?:\.\d+)*(?=$|[\s(_-]))/i;
+
+export function normalizeDisplayName(name, id = '') {
   // 上游的 DeepSeek-Flash 与 V4.1 Flash 别名统一展示，保留 Free、Max 等尾缀及原始配置。
   // 展示默认不出现中文：中文“预览版”统一显示为 Preview（含括号写法），保存的名称不变。
   // 仅大写空格、-、_、( 后的英文字母，保留分隔符与其余大小写。
-  return name.replace(/^deepseek[\s_-]+(?:v4\.1[\s_-]+)?flash(?=$|[\s(_-])/i, 'DeepSeek V4.1 Flash')
-    .replace(/^hy4-flash(?=$|[\s(_-])/i, 'Hy4-Flash')
+  let text = String(name ?? '').trim();
+  if (id && MINIMAX_ID.test(id)) text = text.replace(MINIMAX_SHORT_MODEL, 'MiniMax M');
+  return text.replace(/^deepseek[\s_-]+(?:v4\.1[\s_-]+)?flash(?=$|[\s(_-])/i, 'DeepSeek V4.1 Flash')
+    .replace(/^hy4[\s_-]+flash(?=$|[\s(_-])/i, 'Hy4-Flash')
     .replace(/\s*[（(]?\s*预览版\s*[)）]?/g, ' Preview')
     .replace(/([-\s_(])([a-z])/g, (_match, separator, letter) => separator + letter.toUpperCase()).trim();
 }
 
 /** 拆出模型本名与供应商后缀；名称里已带后缀时不重复追加。 */
-export function modelNameParts(row, providers = PROVIDER_NAMES) {
-  const name = normalizeDisplayName(row.name || row.id || '');
+export function modelNameParts(row, providers = PROVIDER_NAMES, { qualify = true } = {}) {
+  const name = normalizeDisplayName(row.name || row.id || '', qualify ? row.id : '');
   const provider = row.id?.includes('/') ? row.id.split('/')[0] : '';
   const supplier = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
   if (!supplier) return { base: name, suffix: '' };
@@ -47,7 +53,8 @@ export function displayModelName(row, providers = PROVIDER_NAMES) {
 
 /** Free 是单个出口的标签，不能代表合并组的实际费用；只去掉明确标签，不改路由 ID 或上游名称。 */
 export function withoutFreeLabel(name) {
-  return name.replace(/(?:[\s_-]+|\s*[（(])free[)）]?(?=$|\s*[（(]max[)）]$)/gi, '').trim();
+  const next = name.replace(/(?:[\s_-]*[（(]\s*free\s*[)）]|[\s_-]+free)(?=$|[\s_-]*[（(]\s*max\s*[)）]$)/gi, '').trim();
+  return next || name.trim();
 }
 
 /** DSH 模型列表用的名字：去掉 Free 标签，本名内空格换 -，与供应商后缀之间保留空格。 */
@@ -71,7 +78,7 @@ export function sortModelIndexes(rows, mode = 'model', providers = PROVIDER_NAME
     let name = (row.name || row.id).trim();
     if (name === row.id && slash > 0) name = row.id.slice(slash + 1);
     if (supplier && name.toLowerCase().endsWith(` ${supplier.toLowerCase()}`)) name = name.slice(0, -supplier.length - 1).trimEnd();
-    return { index, name: normalizeDisplayName(name), supplier };
+    return { index, name: normalizeDisplayName(name, row.id), supplier };
   });
   return keys.sort((a, b) => mode === 'provider'
     ? compare(a.supplier, b.supplier) || compare(a.name, b.name) || a.index - b.index

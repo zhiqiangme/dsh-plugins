@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { REASONING_LEVELS } from './config.js';
-import { modelNameParts } from './names.js';
+import { modelNameParts, normalizeDisplayName } from './names.js';
 
 export const AUTO_PREFIX = 'auto:';
 export const ROUTER_BASE_PATH = '/plugins/dsh-magpie/router';
@@ -12,12 +12,19 @@ export const DEFAULT_EFFORTS = Object.freeze(['low', 'high', 'max']);
 
 /** 上游快照的月日版本号与计费档位；没有这些明确标记时不猜测。 */
 const MODEL_VERSION_SUFFIX = /-(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
-const MODEL_TIER_SUFFIX = /(?<=[a-z0-9])[-_]?(free|std)$/i;
+const LEGACY_MODEL_TIER_SUFFIX = /(?<=[a-z0-9])[-_]?(free|std)$/i;
+const MODEL_TIER_SUFFIX = /(?<=[a-z0-9])(?:[-_]?[(（]\s*(?:free|std)\s*[)）]|[-_]?(?:free|std))$/i;
 /** Preview 与中文“预览版”互为别名，但必须与不带标记的正式型号分组。 */
 const MODEL_PREVIEW_SUFFIX = /[-_\s]*[(（]?\s*(preview|预览版)\s*[)）]?$/i;
 const MODEL_PREVIEW_MARKER = /(?:^|[-_\s(（])(?:preview|预览版)(?=$|[-_\s)）])/i;
 /** (Max) 是同一模型的推理档位变体标记（Trae 命名），合并时不算型号差异。 */
-const MODEL_TIER_MARKER = /\s*[(（]\s*max\s*[)）]$/i;
+const LEGACY_MODEL_TIER_MARKER = /\s*[(（]\s*max\s*[)）]$/i;
+const MODEL_TIER_MARKER = /[-_\s]*[(（]\s*max\s*[)）]$/i;
+/** 括号 Free 只是单出口计费标签（如 Hy4-Flash (Free)），合并和生成 ID 时去掉，避免拆分或残留尾随连字符。 */
+const MODEL_FREE_MARKER = /[-_\s]*[(（]\s*free\s*[)）]$/i;
+const MINIMAX_PROVIDER = /^minimax(?:[-_]|$)/i;
+const MINIMAX_SHORT_ID = /^m(?=\d+(?:\.\d+)*(?=$|[-_]))/i;
+const XIAOMI_MIMO_PREFIX = /^xiaomi[\s_-]+(?=mimo(?=$|[\s_.-]))/i;
 // 已确认的无版本号模型名：仅显式列出的具体型号可按名合并，不能放开搜索代理等通用别名。
 const VERSIONLESS_MODEL_NAMES = new Set(['seed-evolving']);
 // Auto 是同款的路由变体，只处理末尾或 Max 前的标记，不能把名称中间的 auto 或独立的 auto 删掉。
@@ -33,10 +40,20 @@ export function routeKey(id, { legacyGrouping = false } = {}) {
   let text = String(id ?? '').trim();
   if (text.startsWith(AUTO_PREFIX)) text = text.slice(AUTO_PREFIX.length);
   const slash = text.indexOf('/');
+  const provider = slash > 0 ? text.slice(0, slash) : '';
   if (slash >= 0) text = text.slice(slash + 1);
-  const key = text.toLowerCase().replace(MODEL_VERSION_SUFFIX, '').replace(MODEL_TIER_SUFFIX, '')
+  text = text.toLowerCase();
+  if (!legacyGrouping) {
+    if (MINIMAX_PROVIDER.test(provider)) text = text.replace(MINIMAX_SHORT_ID, 'minimax-m');
+    text = text.replace(XIAOMI_MIMO_PREFIX, '');
+  }
+  const tierSuffix = legacyGrouping ? LEGACY_MODEL_TIER_SUFFIX : MODEL_TIER_SUFFIX;
+  const key = text.replace(MODEL_VERSION_SUFFIX, '').replace(tierSuffix, '')
+    .replace(MODEL_VERSION_SUFFIX, '')
     .replace(MODEL_PREVIEW_SUFFIX, legacyGrouping ? '' : '-preview');
-  return legacyGrouping ? key : key.replace(MODEL_AUTO_MARKER, '');
+  if (legacyGrouping) return key;
+  const cleaned = key.replace(MODEL_AUTO_MARKER, '');
+  return cleaned.replace(/-+$/, '') || cleaned;
 }
 
 /**
@@ -44,13 +61,22 @@ export function routeKey(id, { legacyGrouping = false } = {}) {
  * 例：`Kimi-K3.1-Pro (Max)` → `Kimi-K3.1-Pro`；`DeepSeek-Flash` → `DeepSeek V4.1 Flash`。
  */
 function baseName(row, legacyGrouping = false) {
-  const name = modelNameParts(row, {}).base.replace(MODEL_TIER_MARKER, '').trim();
+  const raw = modelNameParts(row, {}, { qualify: !legacyGrouping }).base;
+  const name = raw.replace(legacyGrouping ? LEGACY_MODEL_TIER_MARKER : MODEL_TIER_MARKER, '').trim();
   // 没填名称时 modelNameParts 会退回完整路由 ID，带供应商前缀；ID 里不要出现前缀。
   const text = name.includes('/') ? bareId(row) : name;
   // 目录里个别条目名是占位符（如 “-”）：同样退回裸 ID，避免出现 auto:- 这种没法读的 ID。
   const base = /[a-z0-9]/i.test(text) ? text : bareId(row);
   if (legacyGrouping) return base;
-  let clean = base.replace(MODEL_AUTO_MARKER, '').replace(MODEL_PREVIEW_SUFFIX, '-Preview');
+  let clean = normalizeDisplayName(base, row.id).replace(XIAOMI_MIMO_PREFIX, '');
+  // 兼容 (Free) (Max) 或 (Max) (Free) 等组合，一并剥离并避免残留尾随连字符。
+  let previous;
+  do {
+    previous = clean;
+    clean = clean.replace(MODEL_TIER_MARKER, '').replace(MODEL_FREE_MARKER, '').trim();
+  } while (clean !== previous);
+  clean = clean.replace(MODEL_AUTO_MARKER, '').replace(MODEL_PREVIEW_SUFFIX, '-Preview');
+  clean = clean.replace(/-+$/, '').trim() || clean;
   // 有些目录只在 ID 标记 Preview；派生条目也必须保留标记，不能在 DSH 里重新变成正式版名字。
   if (isPreviewModel(row) && !MODEL_PREVIEW_MARKER.test(clean)) clean += '-Preview';
   return MODEL_NAME_ALIASES.get(clean.toLowerCase().replace(/[\s_]+/g, '-')) ?? clean;
@@ -81,7 +107,9 @@ function entrySlug(row, legacyGrouping = false) {
  * 带版本号或已确认的具体型号才参与按名合并；search_agent_qwen_fast 这类通用别名同名也不并。
  */
 function nameKey(row, legacyGrouping = false) {
-  const text = entrySlug(row, legacyGrouping).replace(MODEL_TIER_SUFFIX, '')
+  const tierSuffix = legacyGrouping ? LEGACY_MODEL_TIER_SUFFIX : MODEL_TIER_SUFFIX;
+  const text = entrySlug(row, legacyGrouping).replace(tierSuffix, '')
+    .replace(MODEL_VERSION_SUFFIX, '')
     .replace(MODEL_PREVIEW_SUFFIX, legacyGrouping ? '' : '-preview');
   return /\d/.test(text) || (!legacyGrouping && VERSIONLESS_MODEL_NAMES.has(text)) ? text : '';
 }

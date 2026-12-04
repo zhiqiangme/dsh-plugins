@@ -54,6 +54,10 @@ test('前端和 DSH 统一 Flash 别名并保留尾缀，不误改其他版本�
     ['Qwen3.8-Flash', 'Qwen3.8-Flash'],
     ['Qwen4-Max 预览版', 'Qwen4-Max Preview'],
     ['Qwen4-Max（预览版）', 'Qwen4-Max Preview'],
+    ['hy4-flash', 'Hy4-Flash'],
+    ['hy4 flash', 'Hy4-Flash'],
+    ['hy4_flash', 'Hy4-Flash'],
+    ['HY4-Flash (Free)', 'Hy4-Flash (Free)'],
   ]) {
     const row = { id: 'qoder-cn/dfmodel', name };
     const label = expected.endsWith(' Qoder') ? expected : `${expected} Qoder`;
@@ -93,10 +97,32 @@ test('DSH 显示去掉独立 Free 标签，自动组和原始路由 ID 保持不
     ]);
     assert.deepEqual(config, original, '仅改变同步显示名，不改保存的名称、ID 或候选');
   }
-  for (const name of ['Model-Free', 'Model_Free', 'Model (Free)', 'Model（Free）']) {
+  for (const name of ['Model-Free', 'Model_Free', 'Model (Free)', 'Model（Free）', 'Model-(Free)', 'Model-（Free）', 'Model_(Free)']) {
     assert.equal(dshModelName({ id: 'custom/model', name }), 'Model');
   }
   assert.equal(dshModelName({ id: 'custom/model', name: 'Model Free (Max)' }), 'Model-(Max)');
+  assert.equal(dshModelName({ id: 'custom/model', name: 'Model-(Free)-(Max)' }), 'Model-(Max)');
+  assert.equal(dshModelName({ id: 'workbuddy/hy4-flash', name: 'Hy4-Flash (Free)' }), 'Hy4-Flash WorkBuddy');
+  assert.equal(dshModelName({ id: 'workbuddy/hy4-flash', name: 'Hy4-Flash-(Free)' }), 'Hy4-Flash WorkBuddy');
+});
+
+test('MiniMax 渠道裸 M 系列名称补齐 MiniMax 前缀，不影响非 M 系列或其他渠道', () => {
+  const client = clientHarness();
+  for (const [row, cardName, dshName] of [
+    [{ id: 'minimax-code/m3', name: 'M3' }, 'MiniMax M3', 'MiniMax-M3'],
+    [{ id: 'minimax-code/m4', name: 'M4' }, 'MiniMax M4', 'MiniMax-M4'],
+    [{ id: 'minimax-code/m3.1', name: 'M3.1' }, 'MiniMax M3.1', 'MiniMax-M3.1'],
+    [{ id: 'minimax-code/m3.1-flash', name: 'M3.1-Flash' }, 'MiniMax M3.1-Flash', 'MiniMax-M3.1-Flash'],
+    [{ id: 'minimax-code/m3.1-flash', name: 'm3.1-flash' }, 'MiniMax M3.1-Flash', 'MiniMax-M3.1-Flash'],
+    [{ id: 'minimax-code/minimax-m3', name: 'MiniMax-M3' }, 'MiniMax-M3', 'MiniMax-M3'],
+    [{ id: 'minimax-code/hy', name: 'hy4-flash' }, 'Hy4-Flash', 'Hy4-Flash'],
+    [{ id: 'workbuddy/minimax-m4', name: 'M4' }, 'MiniMax M4 WorkBuddy', 'MiniMax-M4 WorkBuddy'],
+    [{ id: 'custom/m4', name: 'M4' }, 'M4', 'M4'],
+  ]) {
+    assert.equal(displayModelName(row), cardName);
+    assert.equal(client.module.displayModelName(row, PROVIDER_NAMES), cardName);
+    assert.equal(dshModelName(row), dshName);
+  }
 });
 
 test('未知供应商、路由组和空白新条目不猜供应商，已含简称不会重复追加', () => {
