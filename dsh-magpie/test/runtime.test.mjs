@@ -116,7 +116,8 @@ test('保存手工清单不拉 Magpie 目录，重建实例后仍保留', async 
   assert.equal(result.sync.ok, true);
   assert.equal(result.catalogChanges, undefined, '普通保存不产生导入统计');
   assert.equal(host.own.options.config.models[0].id, 'manual/unlisted');
-  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].name, '自己的目录');
+  assert.equal(host.own.options.config.models[0].name, '自己的目录');
+  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].name, '自己的目录 Manual');
   const reopened = new ModelManager(host.ctx, host.own.options.config, { env: {} });
   assert.deepEqual((await reopened.describe()).config, result.config);
   assert.deepEqual(result.nativeProviders, ['magpie']);
