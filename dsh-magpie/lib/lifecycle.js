@@ -2,8 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { anyMagpieRunning, backendPaths, targetPath } from './backend.js';
 import { isLocal } from './config.js';
 
-// 退出关闭脚本本机实测约 1.2 秒，但 PowerShell 冷启动加枚举全部进程在慢机器上会超过 4 秒
-// （GitHub Windows runner 实际遇到过）。只在开启联动时阻塞退出，放宽到 10 秒换取可靠关闭。
+// 仅在开启退出联动时同步等待；为 PowerShell 和 CIM 冷启动留出余量，同时限制退出耗时。
 export const CLOSE_TIMEOUT = 10_000;
 // 端口探测只用于判断“已有服务在听”，2 秒足够本机回应。
 const PORT_TIMEOUT = 2_000;
@@ -54,7 +53,10 @@ const CLOSE_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $target = [IO.Path]::GetFullPath($env:DSH_MAGPIE_CLOSE_TARGET)
-$processes = @(Get-CimInstance Win32_Process)
+$targetName = [IO.Path]::GetFileName($target).Replace('\', '\\').Replace("'", "\'")
+# 只读取可能属于目标实例的进程；名称用于过滤查询，关闭前仍需核对完整路径。
+$filter = "Name = '$targetName' OR Name = 'magpie.exe' OR Name = 'magpie-windows-amd64.exe' OR Name = 'magpie-windows-arm64.exe' OR Name = 'magpie-bun.exe'"
+$processes = @(Get-CimInstance Win32_Process -Filter $filter -Property ProcessId, ParentProcessId, ExecutablePath, CreationDate)
 $magpieCandidates = @()
 if ($env:DSH_MAGPIE_CLOSE_EXPLICIT -ne '1' -and $env:DSH_MAGPIE_CLOSE_PORT) {
   $port = [int]$env:DSH_MAGPIE_CLOSE_PORT

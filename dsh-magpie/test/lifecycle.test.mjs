@@ -150,13 +150,13 @@ test('真实 Windows 进程：网关识别只结束该实例，完整路径不�
     rmSync(root, { recursive: true, force: true });
   });
   for (const folder of ['one', 'two']) { mkdirSync(join(root, folder)); copyFileSync(process.execPath, join(root, folder, 'magpie.exe')); }
-  async function start(folder) {
-    const child = spawn(join(root, folder, 'magpie.exe'), ['-e', "require('node:net').createServer().listen(0,'127.0.0.1',function(){ console.log(this.address().port); });"], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  async function start(path) {
+    const child = spawn(path, ['-e', "require('node:net').createServer().listen(0,'127.0.0.1',function(){ console.log(this.address().port); });"], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     targets.push(child);
     const [output] = await once(child.stdout, 'data');
     return { child, port: Number(output.toString().trim()) };
   }
-  const first = await start('one'), other = await start('two');
+  const first = await start(join(root, 'one', 'magpie.exe')), other = await start(join(root, 'two', 'magpie.exe'));
   const firstExit = once(first.child, 'exit');
   const closed = closeMagpieSync(resolveConfig({ closeOnExit: true, baseURL: `http://127.0.0.1:${first.port}` }), { env });
   assert.deepEqual(closed.map((p) => p.pid), [first.child.pid]);
@@ -166,6 +166,13 @@ test('真实 Windows 进程：网关识别只结束该实例，完整路径不�
   const secondExit = once(other.child, 'exit');
   assert.deepEqual(closeMagpieSync(resolveConfig({ closeOnExit: true, magpiePath: join(root, 'two', 'magpie.exe') }), { env }).map((p) => p.pid), [other.child.pid]);
   await secondExit;
+
+  const renamedPath = join(root, "user's magpie.exe");
+  copyFileSync(process.execPath, renamedPath);
+  const renamed = await start(renamedPath);
+  const renamedExit = once(renamed.child, 'exit');
+  assert.deepEqual(closeMagpieSync(resolveConfig({ closeOnExit: true, magpiePath: renamedPath }), { env }).map((p) => p.pid), [renamed.child.pid]);
+  await renamedExit;
 });
 
 test('真实 Windows 进程：关闭升级后启动的主程序和 Bun 子进程，保留另一实例', { skip: process.platform !== 'win32' }, async (t) => {
