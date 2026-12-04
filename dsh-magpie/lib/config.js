@@ -116,7 +116,7 @@ export function resolveConfig(raw = {}) {
   if (value.hideNonVision !== undefined && typeof value.hideNonVision !== 'boolean') throw new Error('屏蔽不支持图片的模型开关必须是布尔值');
   // K 按千计；保留旧开关，未指定阈值的旧配置继续使用 500K。
   const smallContextLimit = value.smallContextLimit ?? 500_000;
-  if (![200_000, 500_000].includes(smallContextLimit)) throw new Error('小上下文屏蔽阈值只能是 200000 或 500000');
+  if (![200_000, 400_000, 500_000].includes(smallContextLimit)) throw new Error('小上下文屏蔽阈值只能是 200000、400000 或 500000');
   // 统一上下文上限默认 500K（K 按千计）；0 表示不限制，正整数表示自定义封顶值。
   const contextWindowLimit = value.contextWindowLimit === undefined ? DEFAULT_CONTEXT_WINDOW_LIMIT : value.contextWindowLimit;
   if (!Number.isSafeInteger(contextWindowLimit) || contextWindowLimit < 0) throw new Error('模型上下文上限必须是 0 或正整数');

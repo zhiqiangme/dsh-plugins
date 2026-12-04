@@ -430,7 +430,7 @@ test('列表屏蔽开关和阈值即时持久化，重建后保留且不重写 D
   const models = structuredClone(current.config.models);
   const edits = host.edits.length;
   await assert.rejects(host.manager.handle({ action: 'patch', revision: current.revision, patch: { smallContextLimit: 128000 } }), /屏蔽阈值/);
-  const patches = [{ smallContextLimit: 200000 }, { hideSmallContext: false }, { hideSmallContext: true, smallContextLimit: 500000 }, { hideNonVision: true }, { hideNonVision: false }];
+  const patches = [{ smallContextLimit: 200000 }, { smallContextLimit: 400000 }, { hideSmallContext: false }, { hideSmallContext: true, smallContextLimit: 500000 }, { hideNonVision: true }, { hideNonVision: false }];
   for (const patch of patches) {
     current = await host.manager.handle({ action: 'patch', revision: current.revision, patch });
     assert.equal(current.sync, undefined);

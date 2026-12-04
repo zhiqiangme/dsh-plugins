@@ -42,7 +42,8 @@ test('默认清单为空、同步默认开启且自动路由默认不路由；�
   assert.equal(resolveConfig().smallContextLimit, 500000, '旧配置继续使用 500K');
   assert.equal(resolveConfig({ hideSmallContext: false }).hideSmallContext, false, '旧配置显式关闭仍保留');
   assert.equal(resolveConfig({ smallContextLimit: 200000 }).smallContextLimit, 200000);
-  for (const smallContextLimit of [0, 199999, 200001, '200000', false]) {
+  assert.equal(resolveConfig({ smallContextLimit: 400000 }).smallContextLimit, 400000);
+  for (const smallContextLimit of [0, 199999, 200001, 399999, 400001, '200000', false]) {
     assert.throws(() => resolveConfig({ smallContextLimit }), /屏蔽阈值/);
   }
   assert.equal(resolveConfig().contextWindowLimit, 500000, '模型上下文上限默认 500K');

@@ -499,12 +499,14 @@ test('前端同款模型分组与服务端 planAutoRoute 保持一致', () => {
   assert.deepEqual(actual, expected);
 });
 
-test('小上下文屏蔽支持不屏蔽、200K 和 500K，边界与未知保留，切换即时保存且保留草稿', async () => {
+test('小上下文屏蔽支持不屏蔽、200K、400K 和 500K，边界与未知保留，切换即时保存且保留草稿', async () => {
   const calls = [];
   let saved = resolveConfig({ models: [
     { id: 'a/big', name: 'Big', contextWindow: 1000000 },
     { id: 'a/small', name: 'Small', contextWindow: 199999, enabled: false },
     { id: 'a/medium', name: 'Medium', contextWindow: 200000, enabled: false },
+    { id: 'a/under400', name: 'Under400', contextWindow: 399999, enabled: false },
+    { id: 'a/edge400', name: 'Edge400', contextWindow: 400000, enabled: false },
     { id: 'a/under500', name: 'Under500', contextWindow: 499999, enabled: false },
     { id: 'a/unknown', name: 'Unknown' },
     { id: 'a/edge', name: 'Edge', contextWindow: 500000 },
@@ -520,24 +522,30 @@ test('小上下文屏蔽支持不屏蔽、200K 和 500K，边界与未知保留�
   const pick = (label) => choose(client.render(), '屏蔽小上下文模型', label);
   client.tab('开关');
   assert.equal(pick('低于 500K').props['aria-checked'], true);
+  await pick('低于 400K').props.onClick();
+  assert.deepEqual(calls[0], { action: 'patch', patch: { hideSmallContext: true, smallContextLimit: 400000 }, revision: 'revision-one' });
+  assert.equal(pick('低于 400K').props['aria-checked'], true);
+  client.tab('模型');
+  assert.deepEqual(ids(), ['a/big', 'a/unknown', 'a/edge', 'a/edge400', 'a/under500'], '400K 边界保留，399999 隐藏');
+  client.tab('开关');
   await pick('低于 200K').props.onClick();
-  assert.deepEqual(calls[0], { action: 'patch', patch: { hideSmallContext: true, smallContextLimit: 200000 }, revision: 'revision-one' });
+  assert.deepEqual(calls[1], { action: 'patch', patch: { hideSmallContext: true, smallContextLimit: 200000 }, revision: 'revision-two' });
   assert.equal(pick('低于 200K').props['aria-checked'], true);
   assert.equal(client.states[0].config.models[0].name, '未保存名称');
   assert.equal(saved.models[0].name, 'Big', '切换不保存模型草稿');
   assert.equal(client.states[1], true);
   client.tab('模型');
-  assert.deepEqual(ids(), ['a/big', 'a/unknown', 'a/edge', 'a/medium', 'a/under500'], '200K 边界保留，199999 隐藏');
+  assert.deepEqual(ids(), ['a/big', 'a/unknown', 'a/edge', 'a/medium', 'a/under400', 'a/edge400', 'a/under500'], '200K 边界保留，199999 隐藏');
   button(client.render(), '全选').props.onClick();
-  assert.deepEqual(client.states[0].config.models.map((m) => m.enabled), [true, false, true, true, true, true], '批量勾选只影响可见模型');
+  assert.deepEqual(client.states[0].config.models.map((m) => m.enabled), [true, false, true, true, true, true, true, true], '批量勾选只影响可见模型');
   client.tab('开关');
   await pick('不屏蔽').props.onClick();
-  assert.deepEqual(calls[1], { action: 'patch', patch: { hideSmallContext: false }, revision: 'revision-two' });
+  assert.deepEqual(calls[2], { action: 'patch', patch: { hideSmallContext: false }, revision: 'revision-two' });
   client.tab('模型');
-  assert.deepEqual(ids(), ['a/big', 'a/medium', 'a/under500', 'a/unknown', 'a/edge', 'a/small'], '关闭后显示全部，未勾选的仍按置顶规则排后');
+  assert.deepEqual(ids(), ['a/big', 'a/medium', 'a/under400', 'a/edge400', 'a/under500', 'a/unknown', 'a/edge', 'a/small'], '关闭后显示全部，未勾选的仍按置顶规则排后');
   client.tab('开关');
   await pick('低于 500K').props.onClick();
-  assert.deepEqual(calls[2].patch, { hideSmallContext: true, smallContextLimit: 500000 });
+  assert.deepEqual(calls[3].patch, { hideSmallContext: true, smallContextLimit: 500000 });
   client.tab('模型');
   assert.deepEqual(ids(), ['a/big', 'a/unknown', 'a/edge']);
   const disabled = clientHarness(view({ hideSmallContext: false }));
