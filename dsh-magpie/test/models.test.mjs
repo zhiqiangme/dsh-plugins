@@ -165,7 +165,7 @@ test('离线同步手工清单：保存本机标识到凭据库，配置中仅�
   assert.equal(result.state, 'updated');
   assert.equal(host.keys.get(KEY_REF), 'magpie-dsh');
   assert.equal(JSON.stringify(host.llm.options.config).includes('magpie-dsh'), false);
-  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].name, '手工名称');
+  assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].name, '手工名称 Group');
   assert.equal((await syncModels(config, { editor: host.editor, credentials: host.services.credentials, env: {} })).state, 'unchanged');
   assert.equal(host.edits.length, 1);
   assert.equal(host.llm.options.config.providers[PROVIDER_ID].displayName, 'Magpie');
@@ -530,6 +530,23 @@ test('按渠道与按模型混合同步：DSH 名称区分自动路由与独立�
     ['trae-cn/deepseek-v4.1-flash', 'DeepSeek-V4.1-Flash Trae'],
     ['auto:deepseek-v4-flash', 'DeepSeek-V4-Flash'],
     ['auto:deepseek-v4-pro', 'DeepSeek-V4-Pro'],
+  ]);
+  // 切换到自定义路由：排除 MiniMax Code 与未知新渠道时，不进自动路由的条目均标记供应商，与自动路由条目明确区分。
+  const customWithUnknown = resolveConfig({
+    syncEnabled: true, autoRouteMode: 'custom',
+    autoRouteCustomChannels: ['minimax-code', 'new-relay'],
+    models: [
+      { id: 'workbuddy/minimax-m4', name: 'MiniMax-M4' },
+      { id: 'minimax-code/m4', name: 'M4' },
+      { id: 'new-relay/glm-5.3', name: 'GLM-5.3' },
+      { id: 'workbuddy/glm-5.3', name: 'GLM-5.3' },
+    ],
+  });
+  assert.deepEqual(modelEntries(customWithUnknown).map(({ id, name }) => [id, name]), [
+    ['auto:minimax-m4', 'MiniMax-M4'],
+    ['minimax-code/m4', 'MiniMax-M4 MiniMax Code'],
+    ['new-relay/glm-5.3', 'GLM-5.3 New-Relay'],
+    ['auto:glm-5.3', 'GLM-5.3'],
   ]);
   // 自定义路由下全部排除时零路由直连 Magpie 网关，不依赖 routeOrigin。
   const customAllDirect = resolveConfig({

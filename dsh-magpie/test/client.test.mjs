@@ -443,6 +443,24 @@ test('自定义路由同时展示已勾选厂商与模型，每行默认路由�
   assert.equal(preview.routedCount, serverPlan.routes.size);
   assert.equal(preview.directCount, serverPlan.direct.size);
 
+  // 未知新渠道与 MiniMax Code 不进自动路由时，前端预览同样在末尾标记供应商，与服务端一致。
+  const customPreview = client.module.planAutoRoutePreview(resolveConfig({
+    syncEnabled: true, autoRouteMode: 'custom',
+    autoRouteCustomChannels: ['minimax-code', 'new-relay'],
+    models: [
+      { id: 'workbuddy/minimax-m4', name: 'MiniMax-M4' },
+      { id: 'minimax-code/m4', name: 'M4' },
+      { id: 'new-relay/glm-5.3', name: 'GLM-5.3' },
+      { id: 'workbuddy/glm-5.3', name: 'GLM-5.3' },
+    ],
+  }), PROVIDER_NAMES);
+  assert.deepEqual(customPreview.entries.map(({ id, name, routed }) => [id, name, routed]), [
+    ['auto:minimax-m4', 'MiniMax-M4', true],
+    ['minimax-code/m4', 'MiniMax-M4 MiniMax Code', false],
+    ['new-relay/glm-5.3', 'GLM-5.3 New-Relay', false],
+    ['auto:glm-5.3', 'GLM-5.3', true],
+  ]);
+
   // 厂商全部不路由 → 所有模型受厂商规则不路由
   await control(client.render(), '厂商全部不路由').props.onClick();
   assert.deepEqual(calls.at(-1).patch, { autoRouteCustomChannels: ['trae-cn', 'qoder-cn', 'workbuddy'] });
@@ -1303,7 +1321,7 @@ test('MiniMax Code 的 M3/M4/M3.1 归入 MiniMax 并规范命名，Xiaomi MiMo-V
 
   selectCategory('minimax');
   assert.deepEqual(visibleIds(), ['minimax-code/m4', 'minimax-code/m3', 'minimax-code/m3.1-flash']);
-  assert.deepEqual(visibleLabels(), ['MiniMax M4', 'MiniMax M3', 'MiniMax M3.1-Flash']);
+  assert.deepEqual(visibleLabels(), ['MiniMax M4 MiniMax Code', 'MiniMax M3 MiniMax Code', 'MiniMax M3.1-Flash MiniMax Code']);
 
   selectCategory('mimo');
   assert.deepEqual(visibleIds(), ['workbuddy/xiaomi-mimo-v2.6-pro', 'mimo-app/mimo-v2.6-pro']);
@@ -1411,7 +1429,7 @@ test('模型和供应商下拉项自动大写分隔后的字母，保留筛选�
   const options = (label) => nodes(control(client.render(), label), (node) => node.type === 'option')
     .map((node) => [node.props.value, node.children[0]]);
   assert.deepEqual(options('按供应商分类'), [
-    ['', '全部供应商'], ['codearts', 'CodeArts'], ['minimax-code', 'Minimax-Code'], ['new_channel(beta)-relay', 'New_Channel(Beta)-Relay'],
+    ['', '全部供应商'], ['codearts', 'CodeArts'], ['minimax code', 'MiniMax Code'], ['new_channel(beta)-relay', 'New_Channel(Beta)-Relay'],
   ]);
   assert.deepEqual(options('按模型分类'), [['', '全部模型'], ['glm', 'GLM'], ['hy', 'Hy'], ['llama', 'Llama']]);
   control(client.render(), '按供应商分类').props.onChange({ target: { value: 'new_channel(beta)-relay' } });

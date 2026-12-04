@@ -654,10 +654,13 @@ window.__ModuleLoader__.load({
         .replace(/([-\s_(])([a-z])/g, (_match, separator, letter) => separator + letter.toUpperCase()).trim();
     }
     // 简称由服务端统一提供；本地派生名称让编辑 ID / 名称时立即预览，不改写手工输入。
-    function modelNameParts(row, providers = {}) {
+    function modelNameParts(row, providers = {}, { fallbackProvider = false } = {}) {
       const name = normalizeDisplayName(row.name || row.id || '', row.id);
-      const provider = row.id?.includes('/') ? row.id.split('/')[0] : '';
-      const supplier = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
+      const slash = typeof row.id === 'string' ? row.id.indexOf('/') : -1;
+      const provider = slash > 0 ? row.id.slice(0, slash) : '';
+      const supplier = provider
+        ? (Object.hasOwn(providers, provider) ? providers[provider] : fallbackProvider ? providerLabel(provider, providers) : undefined)
+        : undefined;
       if (!supplier) return { base: name, suffix: '' };
       const lower = name.toLowerCase(), tag = supplier.toLowerCase();
       if (lower === tag) return { base: '', suffix: supplier };
@@ -673,7 +676,7 @@ window.__ModuleLoader__.load({
       return next || name.trim();
     }
     function dshModelName(row, providers = {}) {
-      const { base, suffix } = modelNameParts(row, providers);
+      const { base, suffix } = modelNameParts(row, providers, { fallbackProvider: true });
       return [withoutFreeLabel(base).replace(/\s+/g, '-'), suffix].filter(Boolean).join(' ');
     }
     function modelProvider(row) {

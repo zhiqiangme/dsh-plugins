@@ -11,7 +11,7 @@ test('前端预览和 DSH 同步使用相同供应商简称，区分 WorkBuddy �
     workbuddy: 'WorkBuddy', 'workbuddy-ai': 'WorkBuddy GL', 'opencode-zen-free': 'OpenCode',
     'qoder-cn': 'Qoder', qoder: 'Qoder GL', 'trae-cn': 'Trae', 'trae-global': 'Trae GL',
     zcode: 'ZCode', 'mimo-app': 'MiMo', 'commandcode-plan': 'CommandCode', cline: 'Cline', codex: 'Codex',
-    codearts: 'CodeArts', 'doubao-work': 'DoubaoWork', qwenwork: 'QwenWork',
+    codearts: 'CodeArts', 'doubao-work': 'DoubaoWork', qwenwork: 'QwenWork', 'minimax-code': 'MiniMax Code',
   };
   for (const [id, shortName] of Object.entries(names)) {
     const row = { id: `${id}/deepseek-v4.1-flash`, name: 'DeepSeek V4.1 Flash' };
@@ -93,31 +93,34 @@ test('DSH 显示去掉独立 Free 标签，自动组和原始路由 ID 保持不
       ['opencode-zen-free/longcat-2.5-free', 'LongCat-2.5 OpenCode'],
       ['opencode-zen-free/minimax-m3.1-flash-free', 'MiniMax-M3.1-Flash OpenCode'],
       ['trae-cn/minimax-m3.1-flash-max', 'MiniMax-M3.1-Flash-(Max) Trae'],
-      ['custom/freestyle-2', 'Freestyle-2'],
+      ['custom/freestyle-2', 'Freestyle-2 Custom'],
     ]);
     assert.deepEqual(config, original, '仅改变同步显示名，不改保存的名称、ID 或候选');
   }
   for (const name of ['Model-Free', 'Model_Free', 'Model (Free)', 'Model（Free）', 'Model-(Free)', 'Model-（Free）', 'Model_(Free)']) {
-    assert.equal(dshModelName({ id: 'custom/model', name }), 'Model');
+    assert.equal(dshModelName({ id: 'custom/model', name }), 'Model Custom');
   }
-  assert.equal(dshModelName({ id: 'custom/model', name: 'Model Free (Max)' }), 'Model-(Max)');
-  assert.equal(dshModelName({ id: 'custom/model', name: 'Model-(Free)-(Max)' }), 'Model-(Max)');
+  assert.equal(dshModelName({ id: 'custom/model', name: 'Model Free (Max)' }), 'Model-(Max) Custom');
+  assert.equal(dshModelName({ id: 'custom/model', name: 'Model-(Free)-(Max)' }), 'Model-(Max) Custom');
   assert.equal(dshModelName({ id: 'workbuddy/hy4-flash', name: 'Hy4-Flash (Free)' }), 'Hy4-Flash WorkBuddy');
   assert.equal(dshModelName({ id: 'workbuddy/hy4-flash', name: 'Hy4-Flash-(Free)' }), 'Hy4-Flash WorkBuddy');
+  assert.equal(dshModelName({ id: 'my-routing-group', name: 'Model Free' }), 'Model', '无渠道前缀的路由组不追加供应商');
 });
 
-test('MiniMax 渠道裸 M 系列名称补齐 MiniMax 前缀，不影响非 M 系列或其他渠道', () => {
+test('MiniMax 渠道裸 M 系列名称补齐 MiniMax 前缀，不进自动路由时末尾带供应商标识', () => {
   const client = clientHarness();
   for (const [row, cardName, dshName] of [
-    [{ id: 'minimax-code/m3', name: 'M3' }, 'MiniMax M3', 'MiniMax-M3'],
-    [{ id: 'minimax-code/m4', name: 'M4' }, 'MiniMax M4', 'MiniMax-M4'],
-    [{ id: 'minimax-code/m3.1', name: 'M3.1' }, 'MiniMax M3.1', 'MiniMax-M3.1'],
-    [{ id: 'minimax-code/m3.1-flash', name: 'M3.1-Flash' }, 'MiniMax M3.1-Flash', 'MiniMax-M3.1-Flash'],
-    [{ id: 'minimax-code/m3.1-flash', name: 'm3.1-flash' }, 'MiniMax M3.1-Flash', 'MiniMax-M3.1-Flash'],
-    [{ id: 'minimax-code/minimax-m3', name: 'MiniMax-M3' }, 'MiniMax-M3', 'MiniMax-M3'],
-    [{ id: 'minimax-code/hy', name: 'hy4-flash' }, 'Hy4-Flash', 'Hy4-Flash'],
+    [{ id: 'minimax-code/m3', name: 'M3' }, 'MiniMax M3 MiniMax Code', 'MiniMax-M3 MiniMax Code'],
+    [{ id: 'minimax-code/m4', name: 'M4' }, 'MiniMax M4 MiniMax Code', 'MiniMax-M4 MiniMax Code'],
+    [{ id: 'minimax-code/m3.1', name: 'M3.1' }, 'MiniMax M3.1 MiniMax Code', 'MiniMax-M3.1 MiniMax Code'],
+    [{ id: 'minimax-code/m3.1-flash', name: 'M3.1-Flash' }, 'MiniMax M3.1-Flash MiniMax Code', 'MiniMax-M3.1-Flash MiniMax Code'],
+    [{ id: 'minimax-code/m3.1-flash', name: 'm3.1-flash' }, 'MiniMax M3.1-Flash MiniMax Code', 'MiniMax-M3.1-Flash MiniMax Code'],
+    [{ id: 'minimax-code/minimax-m3', name: 'MiniMax-M3' }, 'MiniMax-M3 MiniMax Code', 'MiniMax-M3 MiniMax Code'],
+    [{ id: 'minimax-code/hy', name: 'hy4-flash' }, 'Hy4-Flash MiniMax Code', 'Hy4-Flash MiniMax Code'],
     [{ id: 'workbuddy/minimax-m4', name: 'M4' }, 'MiniMax M4 WorkBuddy', 'MiniMax-M4 WorkBuddy'],
-    [{ id: 'custom/m4', name: 'M4' }, 'M4', 'M4'],
+    [{ id: 'new-provider/glm-5.3', name: 'GLM-5.3' }, 'GLM-5.3', 'GLM-5.3 New-Provider'],
+    [{ id: 'constructor/custom', name: '未知供应商' }, '未知供应商', '未知供应商 Constructor'],
+    [{ id: 'custom/m4', name: 'M4' }, 'M4', 'M4 Custom'],
   ]) {
     assert.equal(displayModelName(row), cardName);
     assert.equal(client.module.displayModelName(row, PROVIDER_NAMES), cardName);

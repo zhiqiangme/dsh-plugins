@@ -15,7 +15,14 @@ export const PROVIDER_NAMES = Object.freeze({
   codearts: 'CodeArts',
   'doubao-work': 'DoubaoWork',
   qwenwork: 'QwenWork',
+  'minimax-code': 'MiniMax Code',
 });
+
+export function providerLabel(provider, providers = PROVIDER_NAMES) {
+  if (!provider) return '';
+  if (Object.hasOwn(providers, provider)) return providers[provider];
+  return provider.replace(/(^|[-\s_(])([a-z])/g, (_match, separator, letter) => separator + letter.toUpperCase());
+}
 
 // MiniMax 渠道常返回裸型号名（M3 / M4 / M3.1-Flash），按 ID 识别后补齐品牌前缀。
 const MINIMAX_ID = /(?:^|[/_-])minimax(?:$|[/_-])/i;
@@ -34,10 +41,13 @@ export function normalizeDisplayName(name, id = '') {
 }
 
 /** 拆出模型本名与供应商后缀；名称里已带后缀时不重复追加。 */
-export function modelNameParts(row, providers = PROVIDER_NAMES, { qualify = true } = {}) {
+export function modelNameParts(row, providers = PROVIDER_NAMES, { qualify = true, fallbackProvider = false } = {}) {
   const name = normalizeDisplayName(row.name || row.id || '', qualify ? row.id : '');
-  const provider = row.id?.includes('/') ? row.id.split('/')[0] : '';
-  const supplier = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
+  const slash = typeof row.id === 'string' ? row.id.indexOf('/') : -1;
+  const provider = slash > 0 ? row.id.slice(0, slash) : '';
+  const supplier = provider
+    ? (Object.hasOwn(providers, provider) ? providers[provider] : fallbackProvider ? providerLabel(provider, providers) : undefined)
+    : undefined;
   if (!supplier) return { base: name, suffix: '' };
   const lower = name.toLowerCase(), tag = supplier.toLowerCase();
   if (lower === tag) return { base: '', suffix: supplier };
@@ -57,9 +67,9 @@ export function withoutFreeLabel(name) {
   return next || name.trim();
 }
 
-/** DSH 模型列表用的名字：去掉 Free 标签，本名内空格换 -，与供应商后缀之间保留空格。 */
+/** DSH 模型列表用的名字（不进自动路由的直连条目）：去掉 Free 标签，本名内空格换 -，并在末尾标记供应商以与自动路由区分。 */
 export function dshModelName(row, providers = PROVIDER_NAMES) {
-  const { base, suffix } = modelNameParts(row, providers);
+  const { base, suffix } = modelNameParts(row, providers, { fallbackProvider: true });
   return [withoutFreeLabel(base).replace(/\s+/g, '-'), suffix].filter(Boolean).join(' ');
 }
 
