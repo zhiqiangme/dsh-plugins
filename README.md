@@ -107,7 +107,7 @@ git tag 带插件前缀，例如 `workbuddy-v26.10.11`、`tavily-search-v26.10.1
 1. 在原始提交上打包，核对包名、版本、入口、图标、补丁、LICENSE 与文件清单。
 2. 创建 `<插件前缀>-v<版本>` tag，固定源码提交。
 3. 用 npm Trusted Publishing（OIDC）发布该 `.tgz` 为公开包，更新 npm 的 `latest`。
-4. 核对 npm 包完整性后创建对应的正式 GitHub Release，记录提交、变更及安装 / 更新命令。
+4. 核对 npm 包完整性后创建对应的正式 GitHub Release，正文按互斥折叠的「新增功能」「问题修复」「其他变更」分组列出提交与对比链接，并附 npm 链接与安装 / 更新命令。
 
 普通代码或文档提交不发布；添加本工作流也不会自动补发现有的 `26.10.16`。
 PR 和 `main` 都会执行 [ci.yml](.github/workflows/ci.yml)：Node 22 / 24，Windows 和 Linux 均测全部维护中的插件

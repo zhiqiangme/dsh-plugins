@@ -221,13 +221,70 @@ async function tagCommit(api, tag) {
   return object.sha;
 }
 
-function releaseNotes(cwd, plugin, version, sha, tag) {
+// 按 github-release-notes 格式解析提交类型与范围前缀，去掉前缀后归入互斥折叠分组。
+const COMMIT_PREFIX = /^(功能|新增|修复|调整|优化|改进|文档|测试|重构|发布|移除|归档|配置|构建|样式|性能|feat|fix|chore|ci|docs|perf|refactor|style|test|build)(?:[（(][^）)\r\n]+[)）])?\s*[：:]\s*/i;
+
+export function parseReleaseCommit(commit) {
+  const subject = String(commit?.subject ?? '').trim();
+  const match = COMMIT_PREFIX.exec(subject);
+  const type = match?.[1] ?? '';
+  const description = (match ? subject.slice(match[0].length).trim() : subject) || subject;
+  const group = type === '功能' ? 'features' : type === '修复' ? 'fixes' : 'other';
+  return { group, description, sha: commit.sha, shortSha: commit.shortSha || commit.sha.slice(0, 7) };
+}
+
+export function formatReleaseNotes({ plugin, version, tag = `${plugin.id}-v${version}`, previous, commits = [], summary = '', repository = REPOSITORY }) {
+  const groups = { features: [], fixes: [], other: [] };
+  for (const commit of commits) {
+    if (!commit?.sha || !String(commit.subject ?? '').trim()) continue;
+    const item = parseReleaseCommit(commit);
+    groups[item.group].push(item);
+  }
+  // 同一版本各组共用相同 name 实现互斥折叠，不同插件与版本使用不同 name 避免列表页互相干扰。
+  const detailsName = `dsh-plugins-${tag}`;
+  const sections = [
+    ['features', '新增功能', true],
+    ['fixes', '问题修复', false],
+    ['other', '其他变更', false],
+  ].filter(([key]) => groups[key].length > 0).map(([key, title, open]) => {
+    const lines = groups[key]
+      .map((item) => `- ${item.description} ([\`${item.shortSha}\`](https://github.com/${repository}/commit/${item.sha}))`)
+      .join('\n');
+    return `<details name="${detailsName}"${open ? ' open' : ''}>\n<summary><strong>${title}</strong></summary>\n\n${lines}\n\n</details>`;
+  });
+  const blocks = [`## ${plugin.name} ${tag}`];
+  const trimmedSummary = String(summary ?? '').trim();
+  if (trimmedSummary) blocks.push(trimmedSummary);
+  blocks.push(...sections);
+  if (previous) {
+    blocks.push(`[完整改动记录（${previous}…${tag}）](https://github.com/${repository}/compare/${previous}...${tag})`);
+  }
+  blocks.push(
+    `## 安装 / 更新\n\n- npm：[${plugin.name}@${version}](https://www.npmjs.com/package/${plugin.name}/v/${version})\n\n\`\`\`powershell\ndsh plugin --profile desktop add ${plugin.name}@${version}\ndsh plugin --profile desktop update --latest ${plugin.name}\n\`\`\`\n\n更新后重启 DSH。`,
+  );
+  return `${blocks.join('\n\n')}\n`;
+}
+
+export function releaseNotes(cwd, plugin, version, sha, tag = `${plugin.id}-v${version}`) {
   const previous = git(cwd, 'tag', '--merged', sha, '--list', `${plugin.id}-v*`)
-    .split('\n').filter((name) => name && name !== tag && /^\d+\.\d+\.\d+$/.test(name.slice(plugin.id.length + 2)))
+    .split(/\r?\n/).filter((name) => name && name !== tag && /^\d+\.\d+\.\d+$/.test(name.slice(plugin.id.length + 2)))
     .filter((name) => compareVersions(name.slice(plugin.id.length + 2), version) < 0)
     .sort((a, b) => compareVersions(b.slice(plugin.id.length + 2), a.slice(plugin.id.length + 2)))[0];
-  const history = git(cwd, 'log', '--format=- %s (%h)', previous ? `${previous}..${sha}` : sha, '--', plugin.directory);
-  return `${plugin.name}@${version}\n\n源码提交：${sha}\n\n## 更新\n\n${history || '版本更新。'}\n\n## 安装 / 更新\n\n\`\`\`powershell\ndsh plugin --profile desktop add ${plugin.name}@${version}\ndsh plugin --profile desktop update --latest ${plugin.name}\n\`\`\`\n\n更新后重启 DSH。\n`;
+  const rawLog = git(cwd, 'log', '--format=%H%x1f%h%x1f%s', previous ? `${previous}..${sha}` : sha, '--', plugin.directory);
+  const commits = rawLog ? rawLog.split(/\r?\n/).filter(Boolean).map((line) => {
+    const [commitSha, shortSha, ...rest] = line.split('\x1f');
+    return { sha: commitSha, shortSha, subject: rest.join('\x1f') };
+  }) : [];
+  let summary = '';
+  if (git(cwd, 'for-each-ref', '--format=%(objecttype)', `refs/tags/${tag}`) === 'tag') {
+    summary = git(cwd, 'for-each-ref', '--format=%(contents)', `refs/tags/${tag}`);
+  } else {
+    const headSubject = git(cwd, 'log', '-1', '--format=%s', sha);
+    if (/^发布(?:[（(][^）)\r\n]+[)）])?\s*[：:]/.test(headSubject)) {
+      summary = git(cwd, 'log', '-1', '--format=%b', sha);
+    }
+  }
+  return formatReleaseNotes({ plugin, version, tag, previous, commits, summary });
 }
 
 export async function publishRelease({ cwd, plugin: id, sha }, {

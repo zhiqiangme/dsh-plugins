@@ -5,8 +5,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  PLUGINS, REPOSITORY, compareVersions, githubClient, planReleases,
-  PUBLISH_VISIBILITY_DELAYS, publishRelease, registryMetadata, registryVersion, validatePack, verifyPublished, waitForPublishedVersion,
+  PLUGINS, REPOSITORY, compareVersions, formatReleaseNotes, githubClient, planReleases,
+  PUBLISH_VISIBILITY_DELAYS, publishRelease, registryMetadata, registryVersion, releaseNotes, validatePack, verifyPublished, waitForPublishedVersion,
 } from '../release.mjs';
 
 function git(cwd, ...args) {
@@ -247,12 +247,100 @@ function publishing(t, { existing = false, later = false } = {}) {
   return { repo, state, calls, adapters, options: { cwd: repo.cwd, plugin: 'magpie', sha } };
 }
 
+test('发布说明：按互斥折叠分组输出新增功能、问题修复、其他变更、对比链接与安装命令', () => {
+  const plugin = PLUGINS[1];
+  const sha1 = '1'.repeat(40);
+  const sha2 = '2'.repeat(40);
+  const sha3 = '3'.repeat(40);
+  const sha4 = '4'.repeat(40);
+  const notes = formatReleaseNotes({
+    plugin, version: '26.12.4', previous: 'magpie-v26.12.1', summary: '本次更新新增自定义路由并修复模型分组问题。',
+    commits: [
+      { sha: sha1, shortSha: '1111111', subject: '功能(magpie)：自动路由新增自定义路由模式' },
+      { sha: sha2, shortSha: '2222222', subject: '修复(magpie)：修正 MiniMax 分类命名' },
+      { sha: sha3, shortSha: '3333333', subject: '调整(magpie)：优化分组预览展示' },
+      { sha: sha4, shortSha: '4444444', subject: '无前缀说明' },
+    ],
+  });
+  assert.equal(notes, [
+    '## @zhiqiangme/dsh-magpie magpie-v26.12.4',
+    '',
+    '本次更新新增自定义路由并修复模型分组问题。',
+    '',
+    '<details name="dsh-plugins-magpie-v26.12.4" open>',
+    '<summary><strong>新增功能</strong></summary>',
+    '',
+    `- 自动路由新增自定义路由模式 ([\`1111111\`](https://github.com/${REPOSITORY}/commit/${sha1}))`,
+    '',
+    '</details>',
+    '',
+    '<details name="dsh-plugins-magpie-v26.12.4">',
+    '<summary><strong>问题修复</strong></summary>',
+    '',
+    `- 修正 MiniMax 分类命名 ([\`2222222\`](https://github.com/${REPOSITORY}/commit/${sha2}))`,
+    '',
+    '</details>',
+    '',
+    '<details name="dsh-plugins-magpie-v26.12.4">',
+    '<summary><strong>其他变更</strong></summary>',
+    '',
+    `- 优化分组预览展示 ([\`3333333\`](https://github.com/${REPOSITORY}/commit/${sha3}))`,
+    `- 无前缀说明 ([\`4444444\`](https://github.com/${REPOSITORY}/commit/${sha4}))`,
+    '',
+    '</details>',
+    '',
+    `[完整改动记录（magpie-v26.12.1…magpie-v26.12.4）](https://github.com/${REPOSITORY}/compare/magpie-v26.12.1...magpie-v26.12.4)`,
+    '',
+    '## 安装 / 更新',
+    '',
+    '- npm：[@zhiqiangme/dsh-magpie@26.12.4](https://www.npmjs.com/package/@zhiqiangme/dsh-magpie/v/26.12.4)',
+    '',
+    '```powershell',
+    'dsh plugin --profile desktop add @zhiqiangme/dsh-magpie@26.12.4',
+    'dsh plugin --profile desktop update --latest @zhiqiangme/dsh-magpie',
+    '```',
+    '',
+    '更新后重启 DSH。',
+    '',
+  ].join('\n'));
+
+  // 省略空组与无基线时的对比链接；仅「新增功能」带 open，无新增功能时其余组保持折叠。
+  const fixOnly = formatReleaseNotes({
+    plugin, version: '26.12.5',
+    commits: [{ sha: sha2, shortSha: '2222222', subject: '修复：处理边界情况' }],
+  });
+  assert.doesNotMatch(fixOnly, /新增功能|其他变更|完整改动记录| open>/);
+  assert.match(fixOnly, /<details name="dsh-plugins-magpie-v26\.12\.5">\n<summary><strong>问题修复<\/strong><\/summary>/);
+  assert.match(fixOnly, /- 处理边界情况 \(\[`2222222`\]/);
+});
+
+test('发布说明：从 Git 基线标签取提交并保留发布提交摘要', (t) => {
+  const repo = repository(t);
+  git(repo.cwd, 'tag', 'magpie-v26.10.15', repo.before);
+  writeFileSync(join(repo.cwd, 'dsh-magpie', 'a.js'), 'export const a = 1;\n');
+  const featSha = repo.commit('功能(magpie)：支持新选项');
+  writeFileSync(join(repo.cwd, 'dsh-magpie', 'b.js'), 'export const b = 2;\n');
+  const fixSha = repo.commit('修复(magpie)：修复边界错误');
+  repo.setVersion('magpie', '26.10.16');
+  git(repo.cwd, 'add', '.');
+  git(repo.cwd, 'commit', '-qm', '发布(magpie)：版本升级到 26.10.16', '-m', '本版加入新选项并修复边界错误。');
+  const relSha = git(repo.cwd, 'rev-parse', 'HEAD');
+  const notes = releaseNotes(repo.cwd, PLUGINS[1], '26.10.16', relSha);
+  assert.match(notes, /^## @zhiqiangme\/dsh-magpie magpie-v26\.10\.16\n\n本版加入新选项并修复边界错误。\n\n/);
+  assert.match(notes, new RegExp(`<details name="dsh-plugins-magpie-v26\\.10\\.16" open>\\n<summary><strong>新增功能</strong></summary>\\n\\n- 支持新选项 \\(\\[\\\`${featSha.slice(0, 7)}\\\`\\]\\(https://github\\.com/${REPOSITORY}/commit/${featSha}\\)\\)`));
+  assert.match(notes, new RegExp(`<details name="dsh-plugins-magpie-v26\\.10\\.16">\\n<summary><strong>问题修复</strong></summary>\\n\\n- 修复边界错误 \\(\\[\\\`${fixSha.slice(0, 7)}\\\`\\]\\(https://github\\.com/${REPOSITORY}/commit/${fixSha}\\)\\)`));
+  assert.match(notes, new RegExp(`\\[完整改动记录（magpie-v26\\.10\\.15…magpie-v26\\.10\\.16）\\]\\(https://github\\.com/${REPOSITORY}/compare/magpie-v26\\.10\\.15\\.\\.\\.magpie-v26\\.10\\.16\\)`));
+  assert.doesNotMatch(notes, /初始版本/, '只包含上个标签之后的提交');
+});
+
 test('发布顺序：先锁定 tag，再发 npm，核对成功后创建 Release', async (t) => {
   const context = publishing(t);
   const result = await publishRelease(context.options, context.adapters);
   assert.equal(result.tag, 'magpie-v26.10.15');
   assert.equal(result.alreadyPublished, false);
   assert.deepEqual(context.calls, ['pack', 'tag', 'npm', 'release', 'cleanup']);
+  assert.match(context.state.release.body, /^## @zhiqiangme\/dsh-magpie magpie-v26\.10\.15\n/);
+  assert.match(context.state.release.body, /<details name="dsh-plugins-magpie-v26\.10\.15">/);
   assert.match(context.state.release.body, /dsh plugin --profile desktop add @zhiqiangme\/dsh-magpie@26\.10\.15/);
   assert.equal(context.state.release.draft, false);
   assert.equal(context.state.release.make_latest, 'true');
