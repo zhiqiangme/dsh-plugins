@@ -16,6 +16,7 @@ const config = { syncEnabled: true, autoRoute: false, models: [{ id: 'manual/unl
 function setup(options) {
   const host = fakeHost();
   const manager = new ModelManager(host.ctx, {}, { env: {}, ...options });
+  manager.routeEndpoint = { baseURL: () => 'http://127.0.0.1:9876' };
   return { ...host, manager };
 }
 
@@ -349,7 +350,7 @@ test('插件入口立即返回，等待宿主服务，释放路由，配置热�
   assert.equal(host.routes.length, 0);
   await pending.find((p) => p.names.includes('webServer')).run(host.ctx);
   await pending.find((p) => p.names.includes('configEditor')).run();
-  assert.equal(host.routes.length, 4);
+  assert.equal(host.routes.length, 3);
   assert.equal(host.llm.options.config.providers[PROVIDER_ID].models[0].id, 'manual/unlisted');
   await host.editor.edit(host.own, (raw) => ({ ...raw, syncEnabled: false }));
   await new Promise((resolve) => setImmediate(resolve));
@@ -470,17 +471,17 @@ test('模型上下文上限即时保存并同步到 DSH 模型目录，调高或
   assert.equal(host.own.options.config.models[0].contextWindow, 1000000);
 });
 
-test('webServer 已就绪时自动路由地址懒加载，无需面板先登记或手工注入', async () => {
+test('自动路由监听尚未就绪时不会把模型请求指向 DSH 网页端口', async () => {
   const host = setup();
+  host.manager.routeEndpoint = undefined;
   const before = await host.manager.describe();
   const result = await host.manager.handle({ action: 'save', revision: before.revision, config: { syncEnabled: true, autoRoute: true, models: [{ id: 'a/deepseek' }] } });
-  assert.equal(result.sync.ok, true);
-  assert.equal(host.llm.options.config.providers[PROVIDER_ID].baseURL, 'http://127.0.0.1:9876/plugins/dsh-magpie/router/v1/');
+  assert.deepEqual(result.sync, { ok: false, reason: '本机自动路由监听尚未就绪' });
+  assert.equal(host.llm.options.config.providers[PROVIDER_ID], undefined);
 });
 
 test('自动路由模式与渠道/模型筛选即时保存并重写 provider，引用与后续版本号连续，清理旧布尔字段', async () => {
   const host = setup();
-  host.manager.routeOrigin = 'http://127.0.0.1:9876';
   // 模拟旧配置遗留的 autoRoute: true 字段，保存或即时修改后应自动迁到 autoRouteMode 并清理旧键。
   host.own.options.config = { autoRoute: true };
   const before = await host.manager.describe();
@@ -624,6 +625,7 @@ test('provider 已更新但引用修复失败时重试仍按旧方案迁移', as
   ] };
   host.llm.options.config.defaultModel = { provider: PROVIDER_ID, model: 'auto:search-agent-qwen-fast-2' };
   const manager = new ModelManager(host.ctx, host.own.options.config, { env: {} });
+  manager.routeEndpoint = { baseURL: () => 'http://127.0.0.1:9876' };
   const edit = host.editor.edit.bind(host.editor);
   let failReferences = true, providerEdits = 0;
   host.editor.edit = async (entry, change) => {

@@ -212,7 +212,7 @@ test('自动路由写入合并条目与本机地址，开关往返修复默认�
   host.llm.options.config.defaultModel = { provider: PROVIDER_ID, model: 'a/deepseek' };
   host.llm.options.config.allowedModels = [{ provider: PROVIDER_ID, model: 'a/deepseek' }, { provider: PROVIDER_ID, model: 'b/deepseek' }];
   const config = resolveConfig(host.own.options.config);
-  assert.throws(() => withProvider({}, config), /webServer/);
+  assert.throws(() => withProvider({}, config), /本机自动路由监听尚未就绪/);
   const enabled = await syncModels(config, { editor: host.editor, credentials: host.services.credentials, env: {}, routeOrigin: 'http://127.0.0.1:9876' });
   const provider = host.llm.options.config.providers[PROVIDER_ID];
   assert.equal(provider.baseURL, `http://127.0.0.1:9876${ROUTER_BASE_PATH}/v1/`);

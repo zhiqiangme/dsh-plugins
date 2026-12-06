@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { handlerFor, rejection, versionHandlerFor, registerPanel, MODELS_PATH, VERSION_PATH, WEB_UI_PREFIX } from '../lib/web.js';
 import { ModelManager } from '../lib/runtime.js';
-import { ROUTER_BASE_PATH } from '../lib/auto-route.js';
+import { KEY_REF, PROVIDER_ID } from '../lib/config.js';
 import { fakeHost } from '../fixtures/host.mjs';
 import { backendFixture, finish } from '../fixtures/backend.mjs';
 
@@ -73,12 +73,33 @@ test('独立版本接口沿用宿主会话，仅 GET 触发检查，force 参数
   assert.deepEqual(host.edits, []);
 });
 
-test('模型、版本、自动路由与网页反代路由同时注册且随插件卸载清理，注册不会联网', async () => {
-  const host = fakeHost();
-  registerPanel(host.ctx, {}, { checkVersion: () => { throw new Error('注册不应检查版本'); } });
-  assert.deepEqual(host.routes.map((route) => route.path), [MODELS_PATH, VERSION_PATH, ROUTER_BASE_PATH, WEB_UI_PREFIX]);
+test('模型请求使用独立回环监听和 Magpie Key，管理接口仍由宿主提供', async (t) => {
+  const host = fakeHost({ autoRouteMode: 'all', models: [{ id: 'fixture/model' }] });
+  const manager = new ModelManager(host.ctx, {}, { env: { [KEY_REF]: 'route-test-key' } });
+  registerPanel(host.ctx, manager, { checkVersion: () => { throw new Error('注册不应检查版本'); } });
+  const endpoint = manager.routeEndpoint;
+  t.after(() => endpoint.stop());
+  await endpoint.ready;
+  await manager.pending;
+  assert.deepEqual(host.routes.map((route) => route.path), [MODELS_PATH, VERSION_PATH, WEB_UI_PREFIX]);
+  const { baseURL } = host.llm.options.config.providers[PROVIDER_ID];
+  assert.equal(new URL(baseURL).origin, endpoint.baseURL());
+  assert.notEqual(endpoint.baseURL(), host.services.webServer.getOrigin());
+  const catalog = new URL('models', baseURL);
+  for (const [headers, expected] of [
+    [{ authorization: 'Bearer route-test-key' }, 200],
+    [{ authorization: 'Bearer wrong-test-key' }, 401],
+    [{}, 401],
+    [{ authorization: 'Bearer route-test-key', origin: 'http://other.example' }, 403],
+  ]) {
+    const response = await fetch(catalog, { headers });
+    assert.equal(response.status, expected);
+    await response.text();
+  }
   await host.ctx.dispose();
   assert.deepEqual(host.routes, []);
+  assert.equal(manager.routeEndpoint, undefined);
+  assert.equal(endpoint.baseURL(), undefined);
 });
 
 test('真实 HTTP 假网关：检查身份、带标识拉目录，服务异常不更改清单', async (t) => {

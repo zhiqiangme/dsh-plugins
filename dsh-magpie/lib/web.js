@@ -1,7 +1,6 @@
 import { hostService } from './runtime.js';
 import { createVersionChecker } from './update.js';
 import { createRouterEndpoint } from './router-endpoint.js';
-import { ROUTER_BASE_PATH } from './auto-route.js';
 import { findEntry, LLM_PACKAGE } from './models.js';
 import { isAutoRouteEnabled, PROVIDER_ID } from './config.js';
 import { createWebProxy, WEB_UI_PREFIX } from './web-proxy.js';
@@ -64,7 +63,7 @@ export function handlerFor(ctx, manager) {
   };
 }
 
-/** 版本检查与模型路由共用宿主会话校验；失败保留当前运行版本，不写配置或启动更新。 */
+/** 版本检查与模型管理共用宿主会话校验；失败保留当前运行版本，不写配置或启动更新。 */
 export function versionHandlerFor(ctx, checkVersion = createVersionChecker()) {
   return async (req, res) => {
     try {
@@ -80,20 +79,25 @@ export function versionHandlerFor(ctx, checkVersion = createVersionChecker()) {
 }
 
 export function registerPanel(ctx, manager, { checkVersion = createVersionChecker() } = {}) {
-  const mount = (scoped) => {
-    const server = hostService(scoped ?? ctx, 'webServer', (value) => typeof value?.register === 'function');
+  const mount = (scope = ctx) => {
+    const server = hostService(scope, 'webServer', (value) => typeof value?.register === 'function');
     if (!server) return;
     const savedBaseURL = findEntry(manager.editor, LLM_PACKAGE)?.options?.config?.providers?.[PROVIDER_ID]?.baseURL;
-    const endpoint = createRouterEndpoint({ webServer: server, router: manager.router, savedBaseURL, onError: (error) => (ctx.logger ?? console).warn(`[dsh-magpie] 自动路由兼容监听失败：${error.message}`) });
-    manager.routeOrigin = endpoint.baseURL();
-    manager.routeReady = (async () => { await endpoint.ready; manager.routeOrigin = endpoint.baseURL(); return manager.routeOrigin; })();
-    ctx.effect(() => server.register({ kind: 'exact', path: MODELS_PATH, handler: handlerFor(ctx, manager) }), 'dsh-magpie: routes');
-    ctx.effect(() => server.register({ kind: 'exact', path: VERSION_PATH, handler: versionHandlerFor(ctx, checkVersion) }), 'dsh-magpie: version route');
-    ctx.effect(() => server.register({ kind: 'prefix', path: ROUTER_BASE_PATH, handler: (req, res) => manager.router.handle(req, res) }), 'dsh-magpie: auto router');
-    ctx.effect(() => server.register({ kind: 'prefix', path: WEB_UI_PREFIX, handler: createWebProxy(ctx, manager, { reject: rejection }) }), 'dsh-magpie: web ui proxy');
-    ctx.effect(() => endpoint.stop, 'dsh-magpie: router endpoint');
-    // webServer 可能晚于 configEditor 就绪；路由地址可用后补一轮，初次过早同步不会留下旧地址。
-    manager.routeReady.then(() => { if (!manager.disposed && isAutoRouteEnabled(manager.current?.())) manager.enqueue(() => manager.sync()); });
+    const endpoint = createRouterEndpoint({ router: manager.router, savedBaseURL, onError: (error) => (ctx.logger ?? console).warn(`[dsh-magpie] 自动路由监听失败：${error.message}`) });
+    manager.routeEndpoint = endpoint;
+    scope.effect(() => server.register({ kind: 'exact', path: MODELS_PATH, handler: handlerFor(ctx, manager) }), 'dsh-magpie: routes');
+    scope.effect(() => server.register({ kind: 'exact', path: VERSION_PATH, handler: versionHandlerFor(ctx, checkVersion) }), 'dsh-magpie: version route');
+    scope.effect(() => server.register({ kind: 'prefix', path: WEB_UI_PREFIX, handler: createWebProxy(ctx, manager, { reject: rejection }) }), 'dsh-magpie: web ui proxy');
+    scope.effect(() => () => {
+      if (manager.routeEndpoint === endpoint) manager.routeEndpoint = undefined;
+      return endpoint.stop();
+    }, 'dsh-magpie: router endpoint');
+    // webServer 可能晚于 configEditor 就绪，监听后再同步，确保已保存的模型切换到可用端口。
+    endpoint.ready.then(() => {
+      if (manager.routeEndpoint === endpoint && !manager.disposed && endpoint.baseURL() && isAutoRouteEnabled(manager.current())) {
+        manager.enqueue(() => manager.sync());
+      }
+    });
   };
   if (typeof ctx.inject === 'function') ctx.inject(['webServer'], mount);
   else mount(ctx);

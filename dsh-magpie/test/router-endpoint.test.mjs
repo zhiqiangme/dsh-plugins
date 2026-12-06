@@ -13,12 +13,12 @@ async function freeOrigin() {
   return origin;
 }
 
-test('宿主换端口后恢复旧监听并转发，卸载释放后可再次复用', async (t) => {
+test('恢复已保存的路由端口并转发，卸载释放后可再次复用', async (t) => {
   const origin = await freeOrigin(), calls = [];
   const savedBaseURL = `${origin}${ROUTER_PATH}/`;
   const router = { handle(req, res) { calls.push(req.url); res.end('ok'); } };
   for (let restart = 0; restart < 2; restart++) {
-    const endpoint = createRouterEndpoint({ webServer: { getOrigin: () => 'http://127.0.0.1:1' }, router, savedBaseURL });
+    const endpoint = createRouterEndpoint({ router, savedBaseURL });
     t.after(() => endpoint.stop());
     await endpoint.ready;
     assert.equal(endpoint.baseURL(), origin);
@@ -29,20 +29,33 @@ test('宿主换端口后恢复旧监听并转发，卸载释放后可再次复�
   assert.equal(calls.length, 2);
 });
 
-test('当前宿主地址直接复用，不重复监听；拒绝接管外部或其它服务地址', async () => {
+test('旧端口已被宿主占用时单独监听，宿主仍可处理它自己的请求', async (t) => {
+  const host = createServer((_req, res) => { res.writeHead(401); res.end(); });
+  await new Promise((resolve) => host.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => host.close(resolve)));
+  const origin = `http://127.0.0.1:${host.address().port}`;
+  const endpoint = createRouterEndpoint({ router: { handle: (_req, res) => res.end('router') }, savedBaseURL: `${origin}${ROUTER_BASE_PATH}` });
+  t.after(() => endpoint.stop());
+  await endpoint.ready;
+  assert.match(endpoint.baseURL(), /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.notEqual(endpoint.baseURL(), origin);
+  assert.equal(await (await fetch(`${endpoint.baseURL()}${ROUTER_PATH}/models`)).text(), 'router');
+  assert.equal((await fetch(`${origin}${ROUTER_PATH}/models`)).status, 401);
+});
+
+test('只恢复有效的旧路由地址，其余情况使用系统分配的回环端口', async (t) => {
   const origin = await freeOrigin();
-  const current = createRouterEndpoint({ webServer: { getOrigin: () => origin }, router: {}, savedBaseURL: `${origin}${ROUTER_BASE_PATH}` });
-  await current.ready;
-  assert.equal(current.baseURL(), origin);
-  await current.stop();
   for (const savedBaseURL of [
+    undefined,
     `http://example.com:1234${ROUTER_PATH}/`, `http://0.0.0.0:1234${ROUTER_PATH}/`,
-    `https://127.0.0.1:1234${ROUTER_PATH}/`, 'http://127.0.0.1:1234/v1/',
-    `http://user:pass@127.0.0.1:1234${ROUTER_PATH}/`, `http://127.0.0.1:1234${ROUTER_PATH}/?token=x`,
+    `${origin.replace('http:', 'https:')}${ROUTER_PATH}/`, `${origin}/v1/`,
+    `${origin.replace('://', '://user:pass@')}${ROUTER_PATH}/`, `${origin}${ROUTER_PATH}/?token=x`,
   ]) {
-    const endpoint = createRouterEndpoint({ webServer: { getOrigin: () => origin }, router: {}, savedBaseURL });
+    const endpoint = createRouterEndpoint({ router: {}, savedBaseURL });
+    t.after(() => endpoint.stop());
     await endpoint.ready;
-    assert.equal(endpoint.baseURL(), origin);
+    assert.match(endpoint.baseURL(), /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.notEqual(endpoint.baseURL(), origin);
     await endpoint.stop();
   }
 });

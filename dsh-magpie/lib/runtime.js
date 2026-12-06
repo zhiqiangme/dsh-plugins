@@ -35,7 +35,6 @@ export class ModelManager {
     this.disposed = false;
     this.searchAbort = new AbortController();
     this.searchProvider = createMagpieSearchProvider(this);
-    this.routeReady = Promise.resolve();
     this.router = createMagpieRouter({ current: () => this.current(), credentials: () => this.credentials, env: this.env, fetchImpl: (...args) => this.fetch(...args),
       orderStatePath: this.backend.paths?.cache ? join(this.backend.paths.cache, 'channel-order.json') : undefined,
       loadQuotas: (config, key) => requestGateway(config.baseURL, '/v1/magpie/quotas', key, this.fetch, 3_000),
@@ -178,9 +177,8 @@ export class ModelManager {
   }
   async sync(config = this.current(), previousConfig = this.lastSyncedConfig) {
     try {
-      if (isAutoRouteEnabled(config)) await this.routeReady;
-      // 路由地址优先用 registerPanel 登记的（含旧端口兼容监听）；webServer 已就绪但面板尚未登记时现取。
-      const routeOrigin = () => this.routeOrigin ?? hostService(this.ctx, 'webServer', (value) => typeof value?.getOrigin === 'function')?.getOrigin();
+      if (isAutoRouteEnabled(config)) await this.routeEndpoint?.ready;
+      const routeOrigin = () => this.routeEndpoint?.baseURL();
       // provider 可能已在引用修复失败时更新，不能用失败后的 ID 反推旧方案。
       const previousProviderIds = this.lastSyncedProviderIds ?? this.providerIds();
       // 首次尝试也要先固定快照；否则 refs 失败后的重试会读到刚更新的 provider。

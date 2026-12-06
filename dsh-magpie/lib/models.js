@@ -172,7 +172,7 @@ export function withProvider(current, config, { routeOrigin } = {}) {
   else {
     const { reasoning: _reasoning, ...kept } = object(previous);
     const origin = typeof routeOrigin === 'function' ? routeOrigin() : routeOrigin;
-    if (useRouter && !origin) throw new Error('自动路由需要宿主 webServer 与可用的本机路由地址');
+    if (useRouter && !origin) throw new Error('本机自动路由监听尚未就绪');
     providers[PROVIDER_ID] = {
       ...kept, displayName: 'Magpie', apiKeyEnv: KEY_REF,
       baseURL: useRouter ? `${origin}${ROUTER_BASE_PATH}${config.api === 'anthropic-messages' ? '' : '/v1/'}` : `${config.baseURL}${config.api === 'anthropic-messages' ? '' : '/v1/'}`,
