@@ -8,6 +8,10 @@ const translations = Map.groupBy(standard.entries, entry => entry.name)
 const omitted = new Set(standard.omitted)
 const PTC_ONLY = '`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.'
 const SDK_PROGRAM_INTRO = '\n\nInside the program:'
+const SDK_BINDINGS_INTRO = '\n\nProgram-only SDK bindings:'
+const SDK_BINDINGS_INTRO_ZH = '\n\n仅供程序内部使用的 SDK 绑定：'
+const SDK_READ_EXAMPLE = "\n- Inspecting a tool result directly shows the text that tool call returns; for example, `inspect(await tools.read({ file_path: 'README.md' }))` prints its line-numbered content."
+const SDK_READ_EXAMPLE_ZH = "\n- 直接对工具结果调用 inspect 会显示该工具返回的文本。例如，`inspect(await tools.read({ file_path: 'README.md' }))` 会输出带行号的文件内容。"
 
 // 宿主依据运行语法（0.2.3 起为 inspect(...)，旧版为 return / console.log）和 Bash schema 是否要求 description 生成示例。
 const sdkBashExamples = ['', "description: 'Show current directory', "].flatMap(description => {
@@ -31,12 +35,17 @@ export const name = 'presets-zh-translation'
 function translateSdk(text) {
   const introEnd = text.indexOf(SDK_PROGRAM_INTRO)
   const example = introEnd < 0 ? undefined : sdkBashExamples.find(({ original }) => text.slice(0, introEnd).endsWith(original))
-  const original = example ? text.slice(0, introEnd - example.original.length) + text.slice(introEnd) : text
+  const withoutBash = example ? text.slice(0, introEnd - example.original.length) + text.slice(introEnd) : text
+  const bindings = withoutBash.indexOf(SDK_BINDINGS_INTRO)
+  const hasReadExample = bindings >= 0 && withoutBash.slice(0, bindings).endsWith(SDK_READ_EXAMPLE)
+  const original = hasReadExample
+    ? withoutBash.slice(0, bindings - SDK_READ_EXAMPLE.length) + withoutBash.slice(bindings)
+    : withoutBash
   const variant = sdkVariants.find(item => original.startsWith(item.original))
   if (!variant) return
-  const explanation = example
-    ? variant.translated.replace('\n\n在程序内部：', example.translated + '\n\n在程序内部：')
-    : variant.translated
+  let explanation = variant.translated
+  if (example) explanation = explanation.replace('\n\n在程序内部：', example.translated + '\n\n在程序内部：')
+  if (hasReadExample) explanation = explanation.replace(SDK_BINDINGS_INTRO_ZH, SDK_READ_EXAMPLE_ZH + SDK_BINDINGS_INTRO_ZH)
   return explanation + original.slice(variant.original.length)
 }
 
@@ -76,7 +85,7 @@ function translateCuaGuidance(text) {
         }
       }
     }
-    const axDefaults = /^AX read defaults: maxElements=(\d+), maxDepth=(\d+)\.$/.exec(line)
+    const axDefaults = /^(?:AX read|Accessibility tree) defaults: maxElements=(\d+), maxDepth=(\d+)\.$/.exec(line)
     if (axDefaults) {
       changed = true
       return `无障碍树读取默认值：maxElements=${axDefaults[1]}，maxDepth=${axDefaults[2]}。`

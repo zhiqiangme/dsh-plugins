@@ -74,29 +74,39 @@ test('完整模式适配 DSH 0.2.2 的子代理控制入口与模型发现配置
   }
 })
 
-test('新版宿主加载原生 PTC 和 Office 工具，旧宿主沿用兼容配置', async () => {
-  const fake = host()
-  const packages = new Set(['@deepseek-ai/dsh-tool-executor-ptc', '@deepseek-ai/dsh-tool-office'])
-  fake.ctx.baseUrl = 'file:///profile/'
-  fake.ctx.get = name => name === 'pluginPackages' ? {
-    packageOf: (pkg, base) => {
-      assert.equal(base, fake.ctx.baseUrl)
-      return packages.has(pkg) ? {} : undefined
-    },
-  } : undefined
-  await apply(fake.ctx)
-  for (const id of ['standard-zh', 'ptc-zh', 'cordis-zh', 'minimal-zh']) {
-    assert.equal(Boolean(row(fake.records.get(id), 'tool-office')), ['standard-zh', 'ptc-zh'].includes(id))
+test('按宿主版本选择文档工具和 PTC 注册器，兼容旧工具入口', async () => {
+  const legacy = ['tool-executor-ptc', 'tool-office']
+  const current = ['tool-registry-ptc', 'tool-document']
+  for (const ids of [legacy, [...current, ...legacy]]) {
+    const fake = host()
+    const [ptcId, docId] = ids
+    const packages = new Set(ids.map(id => `@deepseek-ai/dsh-${id}`))
+    fake.ctx.baseUrl = 'file:///profile/'
+    fake.ctx.get = name => name === 'pluginPackages' ? {
+      packageOf: (pkg, base) => {
+        assert.equal(base, fake.ctx.baseUrl)
+        return packages.has(pkg) ? {} : undefined
+      },
+    } : undefined
+    await apply(fake.ctx)
+    for (const id of ['standard-zh', 'ptc-zh', 'cordis-zh', 'minimal-zh']) {
+      const preset = fake.records.get(id)
+      const documents = preset.plugins.filter(plugin => ['tool-document', 'tool-office'].includes(plugin.id))
+      assert.deepEqual(documents, ['standard-zh', 'ptc-zh'].includes(id)
+        ? [{ id: docId, name: `@deepseek-ai/dsh-${docId}` }]
+        : [])
+      const ptc = preset.plugins.filter(plugin => ['tool-registry-ptc', 'tool-executor-ptc', 'tool-presentation'].includes(plugin.id))
+      assert.deepEqual(ptc, id === 'ptc-zh' ? [{ id: ptcId, name: `@deepseek-ai/dsh-${ptcId}` }] : [])
+    }
+    await fake.cleanup()
   }
-  const ptc = fake.records.get('ptc-zh')
-  assert.equal(row(ptc, 'tool-executor-ptc').name, '@deepseek-ai/dsh-tool-executor-ptc')
-  assert.equal(row(ptc, 'tool-presentation'), undefined)
-  await fake.cleanup()
 
   const legacyPtc = mode(configuredModes(), 'ptc').definition
   assert.equal(row(legacyPtc, 'tool-presentation').config.mode, 'ptc')
   assert.equal(row(legacyPtc, 'tool-office'), undefined)
+  assert.equal(row(legacyPtc, 'tool-document'), undefined)
   assert.equal(row(legacyPtc, 'tool-executor-ptc'), undefined)
+  assert.equal(row(legacyPtc, 'tool-registry-ptc'), undefined)
 })
 
 test('汉化命中精确原文；省略指定宿主段落，未知说明、属性及其他内容原样保留', () => {
@@ -187,12 +197,49 @@ test('同步 DSH 0.2.3 的 Timeline 语言规则、子智能体并发上限、CU
 
   for (const key of ['standard', 'ptc', 'creation']) {
     const preset = mode(MODES, key).definition
-    assert.deepEqual(row(preset, 'tool-fs').config, { applyPatch: false })
+    assert.equal(row(preset, 'tool-fs').config, undefined)
     assert.match(row(preset, 'skill-filesystem').config.customSkillDirs[0].__jsExpr, /resolve\('@deepseek-ai\/dsh-agent-preset\/package.json'\)/)
     assert.deepEqual(row(preset, 'tool-plugin-manager').disabled, { __jsExpr: "!ctx.get('profileContext')" })
   }
   assert.equal(row(mode(MODES, 'standard').definition, 'tool-cordis').name, '@deepseek-ai/dsh-tool-cordis')
   assert.deepEqual(row(mode(MODES, 'creation').definition, 'tool-skill').config.excludedSkills, ['official-plugins', 'personalized-pages'])
+})
+
+test('汉化新版 SDK 的读取示例，保留 Bash 示例及声明', () => {
+  const code = "`inspect(await tools.read({ file_path: 'README.md' }))`"
+  const example = `\n- Inspecting a tool result directly shows the text that tool call returns; for example, ${code} prints its line-numbered content.`
+  const bash = "`run_code({ code: \"inspect(await tools.bash({ command: 'pwd' }))\", description: \"Show current directory\" })`"
+  const bashExample = ' When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:\n\n' + bash
+  const bindings = '\n\nProgram-only SDK bindings:'
+  const declarations = '```ts\ndeclare const tools: { read(args: unknown): Promise<unknown> };\n```'
+  for (const variant of data('translations/ptc-sdk.json').slice(0, 2)) {
+    const input = variant.original.replace(bindings, example + bindings)
+      .replace('\n\nInside the program:', bashExample + '\n\nInside the program:') + declarations
+    const section = { name: 'tools:sdk', text: input }
+    const result = transformAssembly({ sections: [section] }, { ptc: true }).sections[0]
+    assert.ok(result.text.includes(bash))
+    assert.ok(result.text.includes(code + ' 会输出带行号的文件内容'))
+    assert.ok(result.text.endsWith(declarations))
+  }
+})
+
+test('汉化新版 Windows CUA 指引，原样保留方法签名与桥接代码', () => {
+  const signature = '- window.show() -> { dispatched: boolean, windowId: string | null, foregroundChanged: boolean | null }'
+  const code = 'var cua = connectCua(() => tools.cua);'
+  const text = [
+    signature + ' — show the specified window.',
+    'Windows posts background keyboard and mouse input via PostMessage. Known limits:',
+    'With useSystemInput: true, Windows posts system input via SendInput. Known limits:',
+    'Accessibility tree defaults: maxElements=500, maxDepth=12.',
+    'Persistent PTC initialization:',
+    '```ts', code, '```',
+  ].join('\n')
+  const result = transformAssembly({ sections: [{ name: 'computer-use:dsh-cua', text }] }).sections[0]
+  assert.ok(result.text.startsWith(signature + ' — 显示指定窗口。'))
+  assert.match(result.text, /通过 PostMessage 发送后台键鼠输入/)
+  assert.match(result.text, /通过 SendInput 发送系统输入/)
+  assert.match(result.text, /无障碍树读取默认值：maxElements=500，maxDepth=12/)
+  assert.ok(result.text.includes('持久 PTC 初始化\n```ts\n' + code + '\n```'))
 })
 
 function host() {

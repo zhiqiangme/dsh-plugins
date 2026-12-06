@@ -52,12 +52,45 @@ test('时间、时区及来源分节保持一致，混合和缺失时区仍要�
     'Browser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.',
   ]) {
     const text = `Time sampled while preparing turn 3, step 2: 2026-10-30T08:00:00-07:00[America/Los_Angeles]\n${browser}\nElapsed since the preceding step context: 2m 3s.`
-    const result = localizeMessage(message('time-context', text, { sections: [{ name: 'time-context', text }] }))
-    assert.match(result.content[0].text, /第 3 轮，第 2 步/)
-    assert.match(result.content[0].text, /2026-10-30T08:00:00-07:00\[America\/Los_Angeles\]/)
-    assert.match(result.content[0].text, /2m 3s/)
-    assert.equal(result.source.sections[0].text, result.content[0].text)
-    if (!browser.includes('Interpret')) assert.match(result.content[0].text, /请向用户确认/)
+    const original = { form: 'snapshot', sections: [{ name: 'time-context', text }] }
+    const result = localizeMessage(message('time-context', text, original))
+    const translated = result.content[0].text
+    assert.match(translated, /第 3 轮，第 2 步/)
+    assert.match(translated, /2026-10-30T08:00:00-07:00\[America\/Los_Angeles\]/)
+    assert.match(translated, /2m 3s/)
+    assert.equal(result.source.sections[0].text, translated)
+    if (!browser.includes('Interpret')) assert.match(translated, /请向用户确认/)
+
+    const wrapped = localizeMessage(message('time-context', `<system-reminder>\n${text}\n</system-reminder>`, original))
+    assert.equal(wrapped.content[0].text, `<system-reminder>\n${translated}\n</system-reminder>`)
+    assert.deepEqual(wrapped.source, result.source)
+    assert.equal(original.sections[0].text, text)
+    assert.equal(localizeMessage(wrapped), wrapped)
+  }
+})
+
+test('汉化持久 PTC 环境恢复和会话续跑提醒，保留工具名及来源', () => {
+  for (const [tool, parent] of [['run_code', false], ['cua_run_code', true]]) {
+    const extra = parent ? ' The parent session has its own environment.' : ''
+    const original = message('ptc-mode', `<system-reminder>\nThis session has a fresh persistent PTC environment for \`${tool}\`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.${extra}\n</system-reminder>`)
+    const result = localizeMessage(original)
+    assert.ok(result.content[0].text.includes(`\`${tool}\``))
+    assert.match(result.content[0].text, /重新创建变量和对象句柄/)
+    assert.match(result.content[0].text, /检查文件和已经完成的外部操作/)
+    assert.equal(result.content[0].text.includes('父会话有自己的运行环境。'), parent)
+    assert.equal(result.source, original.source)
+    assert.equal(localizeMessage(result), result)
+  }
+
+  const text = 'The Harness was restarted while you were working in this session. The user wants you to continue the previous work. Review the conversation, check the outcome of any interrupted tool calls before repeating them, and continue from where you stopped. Subagents that were running were interrupted too and will not reply on their own; continue them or delegate again if you still need their results.'
+  const original = message('session-auto-resume', text)
+  const result = localizeMessage(original)
+  assert.match(result.content[0].text, /在重试被中断的工具调用前检查其执行结果/)
+  assert.match(result.content[0].text, /继续或重新委派/)
+  assert.equal(result.source, original.source)
+  assert.equal(localizeMessage(result), result)
+  for (const unknown of [message('user', text), message('session-auto-resume', 'An unfamiliar continuation notice')]) {
+    assert.equal(localizeMessage(unknown), unknown)
   }
 })
 

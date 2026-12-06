@@ -48,9 +48,10 @@ function hasDeclaredPreset(ctx, id) {
 export async function apply(ctx, config = {}) {
   // 设置页“插件更新”区块的版本检查；与预设注册互不影响。
   registerVersionRoute(ctx, { logger: ctx.logger })
+  const availableTool = (...ids) => ids.find(id => supportsPackage(ctx, `@deepseek-ai/dsh-${id}`))
   const capabilities = {
-    office: supportsPackage(ctx, '@deepseek-ai/dsh-tool-office'),
-    ptcExecutor: supportsPackage(ctx, '@deepseek-ai/dsh-tool-executor-ptc'),
+    documentTool: availableTool('tool-document', 'tool-office'),
+    ptcTool: availableTool('tool-registry-ptc', 'tool-executor-ptc'),
   }
   const owned = new Map()
   let closed = false

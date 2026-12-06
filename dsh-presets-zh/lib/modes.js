@@ -20,20 +20,20 @@ export function modeDefaults(definition) {
 }
 
 /** 每次注册使用独立副本，配置与运行时不能改写其他预设或后续重载的快照。 */
-export function configuredModes(config = {}, { office = false, ptcExecutor = false } = {}) {
+export function configuredModes(config = {}, { documentTool, ptcTool } = {}) {
   return MODES.map(({ key, definition }) => {
     const defaults = modeDefaults(definition)
     const value = config[key]
     const raw = (typeof value?.get === 'function' ? value.get() : value) ?? {}
     const options = { ...defaults, ...raw }
     const preset = structuredClone(definition)
-    if (office && (key === 'standard' || key === 'ptc')) {
+    if (documentTool && (key === 'standard' || key === 'ptc')) {
       const index = preset.plugins.findIndex(row => row.id === 'present')
-      preset.plugins.splice(index + 1, 0, { id: 'tool-office', name: '@deepseek-ai/dsh-tool-office' })
+      preset.plugins.splice(index + 1, 0, { id: documentTool, name: `@deepseek-ai/dsh-${documentTool}` })
     }
-    if (ptcExecutor && key === 'ptc') {
+    if (ptcTool && key === 'ptc') {
       const index = preset.plugins.findIndex(row => row.id === 'tool-presentation')
-      preset.plugins[index] = { id: 'tool-executor-ptc', name: '@deepseek-ai/dsh-tool-executor-ptc' }
+      preset.plugins[index] = { id: ptcTool, name: `@deepseek-ai/dsh-${ptcTool}` }
     }
     preset.name = options.name?.trim() || defaults.name
     preset.description = typeof options.description === 'string' ? options.description : defaults.description
