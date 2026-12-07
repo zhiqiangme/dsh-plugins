@@ -6,13 +6,13 @@ import { test } from 'node:test';
 import { autoConnect } from '../lib/auto-connect.js';
 import { resolvePluginConfig } from '../lib/config.js';
 
-async function fixture(t, { inherited = 'deepseek-search-api', override = {}, legacy, installed = true } = {}) {
+async function fixture(t, { inherited = { searchProvider: 'deepseek-search-api' }, override = {}, legacy, installed = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'tavily-setup-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const profile = { dir, startedBundles: [] };
   const bundles = installed ? ['@zhiqiangme/dsh-tavily-search'] : [];
   await writeFile(join(dir, 'package.json'), JSON.stringify({ dsh: { profile: { bundles } } }));
-  const base = { searchProvider: inherited, fetchProvider: 'http' };
+  const base = { ...inherited, fetchProvider: 'http' };
   const entry = { options: { name: '@deepseek-ai/dsh-web', id: 'web', config: { ...base, ...override } } };
   const web = { entry, inherited: base, override };
   const entries = [web];
@@ -46,10 +46,21 @@ test('首次加载选择 Tavily，恢复默认后重启不再接入', async (t) 
   assert.deepEqual(web.entry.options.config, web.inherited);
 });
 
+test('新版 DSH 按模型线路选择默认搜索时仍可首次接入，恢复后保持动态默认', async (t) => {
+  const { run, web } = await fixture(t, { inherited: {} });
+  await run();
+  assert.deepEqual(web.entry.options.config, { searchProvider: 'dsh-tavily-search', fetchProvider: 'http' });
+  web.entry.options.config = { ...web.inherited };
+  web.override = {};
+  await run();
+  assert.deepEqual(web.entry.options.config, { fetchProvider: 'http' });
+});
+
 test('保留显式搜索选择、部署自定义默认值、旧版接入和仅通过 overlay 加载的插件', async (t) => {
   for (const options of [
     { override: { searchProvider: 'deepseek-search-api' } },
-    { inherited: 'custom-search' },
+    { inherited: {}, override: { searchProvider: 'deepseek-official' } },
+    { inherited: { searchProvider: 'custom-search' } },
     { legacy: { apiKeyEnv: 'DSH_TAVILY_SEARCH_PLACEHOLDER' } },
     { installed: false },
   ]) {

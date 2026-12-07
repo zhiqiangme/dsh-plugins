@@ -13,9 +13,11 @@ function bundleSelected(dir) {
 }
 
 function canSelectTavily(configuration, web, current, resolved) {
+  const inheritedProvider = web.inherited.searchProvider;
+  // 新版 DSH 未声明 searchProvider 时，运行时按模型线路选择内置搜索。
   if (Object.hasOwn(web.override, 'searchProvider') ||
-      web.inherited.searchProvider !== DEFAULT_SEARCH ||
-      current.searchProvider !== DEFAULT_SEARCH ||
+      (inheritedProvider !== undefined && inheritedProvider !== DEFAULT_SEARCH) ||
+      current.searchProvider !== inheritedProvider ||
       process.env.DSH_WEB_SEARCH_PROVIDER !== undefined) return false;
 
   // 旧版 Tavily 接入和单独配置过的 DeepSeek Search API 都是已有的使用方式。
