@@ -23,7 +23,6 @@ dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search
 重新打开 DSH 即生效，插件出现在「插件」页。可按需单独安装；装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。
 
 - **中文预设** 提供四种中文模式（含内置极简的中文版），可从 npm 或通过 `presets-zh` 别名从源码安装。
-- **极简提示词** 已停止维护，26.11.5 是最后一个版本，已安装的版本可以继续使用。两个插件可并存；如何选择替代模式见[极简提示词 README](archive/dsh-preset-minimal-prompt/README.md)。
 
 更新与卸载：
 
@@ -45,7 +44,7 @@ dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 双击仓库根目录的 `install-plugins.cmd`（Windows），按提示选（直接回车都是默认项）：
 
 1. 操作：**安装 / 更新**（默认）、卸载、查看安装状态
-2. 插件：**全部**（默认，即维护中的 Tavily Search、Magpie、中文预设）、或单独选择；WorkBuddy、OpenCode API 与 Minimal Prompt 已归档，不在这里，见[已归档的插件](#已归档的插件)
+2. 插件：**全部**（默认，即 Tavily Search、Magpie、中文预设）、或单独选择
 3. 装到哪个 DSH：**Desktop**（默认）、Web（`dsh web`）、CLI（`dsh headless`）、全部三个
 
 完成后重启对应的 DSH 生效。双击交互安装到 Desktop 时，最后一步会询问「按回车启动 DSH 桌面版」：回车即启动（桌面版还在运行时会先要求完全退出，否则只会唤醒旧实例），输入其它内容跳过；启动后安装窗口自动关闭。带参数的脚本化调用不询问。也可以在终端里带参数一行跑完（参数都可省略，省略的会询问）：
@@ -77,24 +76,10 @@ dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 - Magpie 可在卡片下载、升级 Windows 程序，默认独立目录并支持指定已有 exe，升级时自动退出正在运行的 Magpie，下载或升级完成后自动启动；DSH 启动时若本机没有 Magpie 在运行，在后台（托盘）打开它（可在卡片关闭），需要界面时点「打开 Magpie 界面」。可自动开启 Magpie 轻量模式、在卡片切换防止休眠；开关和下拉改完即生效，连接设置和模型清单点击「保存并同步」。可离线手工编辑；点击「从 Magpie 同步」会全量覆盖当前清单，移除上游已关闭或删除的条目，并立即保存、更新 DSH。模型写入 DSH 的 **Magpie** 分组（provider ID `dsh-magpie`）。下载中断会自动续传，再次点击也从已下载部分继续。卸载前需要移除该分组时，先在卡片关闭同步。侧边栏左上角会显示 **Magpie** 入口，默认在保存了至少一个模型后隐藏，可在卡片「偏好」页改为显示或隐藏。
 - Magpie 是新增包，npm 首次发布前请使用上述源码安装命令。
 
-## 已归档的插件
-
-停止维护的插件放在 [archive/](archive/)，不再发布，也不跑 CI。已发布的 npm 版本继续可用。根目录的安装脚本不管理它们；要从源码安装，用插件目录自带的 `install-plugins.cmd`，它只处理插件自身：
-
-| 插件 | npm 包 | 替代 |
-| --- | --- | --- |
-| [dsh-autostart-workbuddy](archive/dsh-autostart-workbuddy/) | `@zhiqiangme/dsh-autostart-workbuddy` | `@zhiqiangme/dsh-magpie` |
-| [dsh-opencode2api](archive/dsh-opencode2api/) | `@zhiqiangme/dsh-opencode2api` | `@zhiqiangme/dsh-magpie` |
-| [dsh-preset-minimal-prompt](archive/dsh-preset-minimal-prompt/) | `@zhiqiangme/dsh-preset-minimal-prompt` | `@zhiqiangme/dsh-presets-zh` |
-
-```powershell
-.\archive\dsh-opencode2api\install-plugins.cmd --action install --profiles desktop --yes
-```
-
 ## 版本号
 
 各插件独立发版，版本号用发布流水线的 UTC 日期 `年.月.日`（年取后两位，不补零）：2026-10-11 发布即 `26.10.11`。
-git tag 带插件前缀，例如 `workbuddy-v26.10.11`、`tavily-search-v26.10.11`、`opencode2api-v26.10.15`。
+git tag 带插件前缀，例如 `magpie-v26.11.25`、`presets-zh-v26.11.24`、`tavily-search-v26.11.12`。
 
 同一插件每天最多发布一个正式版；npm 已发布的版本不能覆盖。版本必须严格递增，不能用
 `26.10.16.1`（不是合法 SemVer）或 `26.10.16-1`（低于同号正式版）补发当天的正式版。
@@ -110,12 +95,12 @@ git tag 带插件前缀，例如 `workbuddy-v26.10.11`、`tavily-search-v26.10.1
 4. 核对 npm 包完整性后创建对应的正式 GitHub Release，正文按互斥折叠的「新增功能」「问题修复」「其他变更」分组列出提交与对比链接，并附 npm 链接与安装 / 更新命令。
 
 普通代码或文档提交不发布；添加本工作流也不会自动补发现有的 `26.10.16`。
-PR 和 `main` 都会执行 [ci.yml](.github/workflows/ci.yml)：Node 22 / 24，Windows 和 Linux 均测全部维护中的插件
+PR 和 `main` 都会执行 [ci.yml](.github/workflows/ci.yml)：Node 22 / 24，Windows 和 Linux 均测全部插件
 （Tavily Search、Magpie、中文预设）与仓库脚本。测试使用内置 runner 和宿主替身，不需要安装 DSH 桌面版或真实后端。
 
 ### 首次启用
 
-先把工作流推送到 GitHub，再到以下维护中的 npm 包的 **Settings → Trusted publishing** 分别添加 GitHub Actions（新包需先完成 npm 包初始化）：
+先把工作流推送到 GitHub，再到以下 npm 包的 **Settings → Trusted publishing** 分别添加 GitHub Actions（新包需先完成 npm 包初始化）：
 
 - `@zhiqiangme/dsh-magpie`
 - `@zhiqiangme/dsh-presets-zh`
@@ -162,7 +147,7 @@ CI 使用 GitHub 托管 runner、Node 24、npm ≥11.5.1，以及 `id-token: wri
 文档(repo)：…
 ```
 
-- **范围 = 改动涉及的插件**：`magpie` / `presets-zh` / `tavily-search`（已归档插件源码保留，停止维护）
+- **范围 = 改动涉及的插件**：`magpie` / `presets-zh` / `tavily-search`
 - 只涉及仓库级文件（根 `README.md`、`install-plugins.cmd`、`scripts/`），或**同时**涉及多个插件时，用 `repo`
 - 格式为 `类型(范围)：描述`，类型用 `新增 / 修复 / 文档 / 移除 / 调整 / 改进 / 测试`
 
