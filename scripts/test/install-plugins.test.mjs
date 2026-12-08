@@ -5,20 +5,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { desktopExeFrom, installInto, resolvePlugins } from '../install-plugins.mjs';
 
-test('Magpie 可按别名与包名单独选择', () => {
-  const [plugin] = resolvePlugins('magpie');
-  assert.equal(plugin.name, '@zhiqiangme/dsh-magpie');
-  assert.equal(plugin.folder, 'dsh-magpie');
+test('中文预设可按别名与包名单独选择', () => {
+  const [plugin] = resolvePlugins('presets-zh');
+  assert.equal(plugin.name, '@zhiqiangme/dsh-presets-zh');
+  assert.equal(plugin.folder, 'dsh-presets-zh');
   assert.deepEqual(resolvePlugins(plugin.name), [plugin]);
 });
 
 test('全部即维护中的插件，重复选择只算一次', () => {
-  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search', 'magpie', 'presets-zh']);
-  assert.equal(resolvePlugins('magpie,magpie').length, 1);
+  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search', 'presets-zh']);
+  assert.equal(resolvePlugins('presets-zh,presets-zh').length, 1);
 });
 
 test('停止维护的插件改由各自目录内的脚本安装，这里不再受理', () => {
-  for (const alias of ['workbuddy', 'opencode2api', 'minimal-prompt', 'unknown']) assert.throws(() => resolvePlugins(alias), /未知插件/);
+  for (const alias of ['magpie', 'dsh-magpie', '@zhiqiangme/dsh-magpie', 'workbuddy', 'opencode2api', 'minimal-prompt', 'unknown']) {
+    assert.throws(() => resolvePlugins(alias), /未知插件/);
+  }
 });
 
 test('安装中文预设不会移除旧极简提示词', () => {
@@ -86,8 +88,8 @@ function installFixture(t, manifest) {
   return { dir, read, write, calls, host: { waitIdle: async () => true, runPlugin } };
 }
 
-test('混合更新保留停用、启用和首次安装状态，以及 CLI 写入的最新元数据', async (t) => {
-  const [disabled, enabled, fresh] = resolvePlugins('tavily-search,magpie,presets-zh');
+test('混合更新保留停用、启用状态以及 CLI 写入的最新元数据', async (t) => {
+  const [disabled, enabled] = resolvePlugins('tavily-search,presets-zh');
   const fixture = installFixture(t, {
     dependencies: { [disabled.name]: '26.1.1', [enabled.name]: '26.1.1', other: '1.0.0' },
     dsh: { profile: { bundles: ['base', enabled.name, 'base'], custom: true } },
@@ -95,9 +97,9 @@ test('混合更新保留停用、启用和首次安装状态，以及 CLI 写入
   });
   const config = '# keep config\r\n- id: dsh-tavily-search\r\n  config:\r\n    enabled: true\r\n';
   writeFileSync(join(fixture.dir, 'cordis.patch.yml'), config);
-  assert.equal(await installInto('web', [disabled, enabled, fresh], fixture.host), true);
+  assert.equal(await installInto('web', [disabled, enabled], fixture.host), true);
   const after = fixture.read();
-  assert.deepEqual(after.dsh.profile.bundles, ['base', 'base', enabled.name, fresh.name]);
+  assert.deepEqual(after.dsh.profile.bundles, ['base', 'base', enabled.name]);
   assert.equal(after.dependencies[disabled.name], `file:${disabled.dir}`);
   assert.equal(after.dependencies.other, '1.0.0');
   assert.equal(after.packageManager, 'pnpm@11.28.5');
@@ -106,12 +108,12 @@ test('混合更新保留停用、启用和首次安装状态，以及 CLI 写入
   assert.equal(readFileSync(join(fixture.dir, 'cordis.patch.yml'), 'utf8'), config);
   assert.deepEqual(fixture.calls, [
     ['remove', disabled.name, enabled.name],
-    ['add', ...[disabled, enabled, fresh].map((plugin) => `file:${plugin.dir}`)],
+    ['add', `file:${disabled.dir}`, `file:${enabled.dir}`],
   ]);
 });
 
 test('代码已是最新的停用插件无需重装或改写 manifest', async (t) => {
-  const [plugin] = resolvePlugins('magpie');
+  const [plugin] = resolvePlugins('presets-zh');
   const before = { dependencies: { [plugin.name]: `file:${plugin.dir}` }, dsh: { profile: { bundles: ['base'] } } };
   const fixture = installFixture(t, before);
   copyPlugin(plugin, fixture.dir);
@@ -149,7 +151,7 @@ test('清理残留旧包时不重新启用已是最新的当前包，也不空�
 });
 
 test('以宿主退出后的最终状态为准', async (t) => {
-  const [plugin] = resolvePlugins('magpie');
+  const [plugin] = resolvePlugins('presets-zh');
   const fixture = installFixture(t, {
     dependencies: { [plugin.name]: '26.1.1' }, dsh: { profile: { bundles: [plugin.name] } },
   });
@@ -164,7 +166,7 @@ test('以宿主退出后的最终状态为准', async (t) => {
 });
 
 test('add 已写入依赖但最终报失败时仍恢复停用状态', async (t) => {
-  const [plugin] = resolvePlugins('magpie');
+  const [plugin] = resolvePlugins('presets-zh');
   const fixture = installFixture(t, {
     dependencies: { [plugin.name]: '26.1.1' }, dsh: { profile: { bundles: ['base'] } },
   });
@@ -176,7 +178,7 @@ test('add 已写入依赖但最终报失败时仍恢复停用状态', async (t) 
 });
 
 test('新 profile 首次安装默认启用', async (t) => {
-  const [plugin] = resolvePlugins('magpie');
+  const [plugin] = resolvePlugins('presets-zh');
   const fixture = installFixture(t);
   assert.equal(await installInto('web', [plugin], fixture.host), true);
   assert.deepEqual(fixture.read().dsh.profile.bundles, [plugin.name]);

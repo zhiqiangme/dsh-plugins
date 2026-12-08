@@ -12,7 +12,6 @@ import { Context, Service } from '../../dsh-presets-zh/node_modules/@deepseek-ai
 const PLUGINS = [
   ['dsh-presets-zh', '@zhiqiangme/dsh-presets-zh'],
   ['dsh-tavily-search', '@zhiqiangme/dsh-tavily-search'],
-  ['dsh-magpie', '@zhiqiangme/dsh-magpie'],
 ];
 const INSTALLED = '26.1.1';
 const LATEST = '26.1.2';

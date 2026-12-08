@@ -30,19 +30,15 @@
 
 ## 旧版安装
 
-从本仓库源码安装：先完全退出 DSH（包括托盘），在仓库根目录执行：
+需要在旧环境重装时，先完全退出 DSH（包括托盘），然后双击本目录的 `install-plugins.cmd`，或在本目录运行：
 
 ```powershell
-.\install-plugins.cmd --action install --plugins magpie --profiles desktop --yes
+.\install-plugins.cmd --action install --profiles desktop --yes
 ```
 
-或者使用 DSH 自带的插件管理器：
+该脚本只管理本插件，可安装、卸载或查看安装状态。若之前从仓库根目录安装过并且仍需保留旧插件，重新运行归档安装脚本可将来源切换到 `archive/dsh-magpie`，原插件配置和启用状态会保留。
 
-```powershell
-dsh plugin --profile desktop add "file:<仓库绝对路径>\dsh-magpie"
-```
-
-npm 发布后可用 `dsh plugin --profile desktop add @zhiqiangme/dsh-magpie`。源码依赖是拷贝，更新源码后请重新运行安装脚本。
+需要安装历史 npm 版本时，可以指定 `@zhiqiangme/dsh-magpie@26.12.7`。
 
 ## 联网搜索
 
