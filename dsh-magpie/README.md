@@ -1,5 +1,16 @@
 # @zhiqiangme/dsh-magpie
 
+> [!WARNING]
+> **本插件自 2026 年 12 月 8 日起停止维护。** [26.12.7](https://github.com/zhiqiangme/dsh-plugins/releases/tag/magpie-v26.12.7) 是最后一个版本。Magpie 已陆续覆盖本插件提供的模型管理、自动路由、联网搜索和 DeepSeek Harness 接入等功能。请直接使用 [Magpie](https://usemagpie.ai/)。
+
+## 迁移到 Magpie
+
+1. 打开或更新 Magpie，在「Agent」页为 **DeepSeek Harness** 开启接入，按需挑选模型或路由组。已有的供应商和路由组可以继续使用，接入方法见 [Magpie 官方指南](https://usemagpie.ai/docs/start#agents)。
+2. 重启 DeepSeek Harness，通过 `/model` 选择 Magpie 提供的模型并验证新会话。旧会话如果仍选着本插件的模型，也需要重新选择。
+3. 确认可用后，在旧插件卡片关闭「同步到 DSH」，移除旧插件写入的模型分组。若曾用旧插件设置联网搜索，请在卸载前恢复默认搜索。然后在 DSH「插件」页卸载 **`@zhiqiangme/dsh-magpie`**。
+
+## 旧版功能参考
+
 在 DSH「插件」页管理 Magpie 提供的模型，并把选中的模型写入 DSH 的 **Magpie** 模型分组。模型清单、名称、勾选、顺序、上下文、输出限额、图片输入和思考档位都由本插件保存。也可以从侧边栏左上角的 **Magpie** 入口打开同一张卡片（见「侧边栏入口」）。
 
 可在卡片下载或升级 Windows 版 Magpie（升级时自动退出正在运行的 Magpie）；DSH 启动时若本机没有 Magpie 在运行，按所选方式在后台启动，默认使用网页模式（无托盘）。标题栏按钮按方式打开默认浏览器或程序窗口；可自动开启 Magpie 的轻量模式、在卡片切换防止休眠，可选退出 DSH 时关闭本机 Magpie。插件不迁移或卸载旧 OpenCode 插件。
@@ -17,7 +28,7 @@
 - **更新**：Magpie 程序的下载与升级、程序路径，以及插件自身更新。
 - **底栏**：保存状态、「重新载入 / 放弃更改」和「保存并同步」，切换标签页时始终可见。
 
-## 安装
+## 旧版安装
 
 从本仓库源码安装：先完全退出 DSH（包括托盘），在仓库根目录执行：
 

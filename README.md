@@ -10,6 +10,9 @@
 
 插件自身的行为与配置见各自目录下的 README。
 
+> [!IMPORTANT]
+> **DSH Magpie 插件已停止维护。** 请在 [Magpie](https://usemagpie.ai/) 的「Agent」页直接接入 DeepSeek Harness。旧用户可按[迁移步骤](dsh-magpie/#迁移到-magpie)切换已有会话和模型。
+
 ## 从 npm 安装（推荐）
 
 先**完全退出** DSH 桌面版（托盘图标里也要退出），然后在终端运行（`dsh` 命令随 DSH 桌面版一起安装）：
