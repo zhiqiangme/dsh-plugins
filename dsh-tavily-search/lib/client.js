@@ -12,9 +12,10 @@
  * key 必须逐字等于包名，写错不会报错——只是卡片不出现。
  *
  * 四块内容，各走既有的通道，本插件不自建存储：
- *   1. API Key（可以多个）—— 写入 / 删除走 `remote.credentials`（DSH 凭据库，与内置「网页搜索」页
+ *   1. API Key（可以多个）与剩余额度 —— 写入 / 删除走 `remote.credentials`（DSH 凭据库，与内置「网页搜索」页
  *      同一条路），值只往宿主写、从不读回；列表走宿主半侧的 keys 路由，只拿到"有没有配置、能不能改"
- *      和末 4 位（用来分辨要删哪个）。第 1 个 key 的引用名是 TAVILY_API_KEY，之后是 _2、_3…；
+ *      和末 4 位（用来分辨要删哪个）；剩余额度走宿主半侧的 usage 路由（打开卡片自动查询、默认缓存 10 分钟，
+ *      点「刷新额度」带 force=1 强制重查）。第 1 个 key 的引用名是 TAVILY_API_KEY，之后是 _2、_3…；
  *   2. 搜索接口状态与测试 —— 宿主半侧（lib/web.js）的 loopback 路由；
  *   3. 网页搜索接入 —— 新宿主在 `configForms.get('web')` 里直接选择 Tavily。
  *      旧宿主按提供方选择走两套兼容协议之一：
@@ -58,10 +59,11 @@ window.__ModuleLoader__.load({
     const name = 'dsh-tavily-search-client';
     const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'configForms'];
     const namespace = 'settings.dsh-tavily-search';
-    /** 与 lib/web.js 的两个端点必须一致。 */
+    /** 与 lib/web.js 的面板路由必须一致。 */
     const STATUS_PATH = '/plugins/dsh-tavily-search/status';
     const TEST_PATH = '/plugins/dsh-tavily-search/test';
     const KEYS_PATH = '/plugins/dsh-tavily-search/keys';
+    const USAGE_PATH = '/plugins/dsh-tavily-search/usage';
     /** 宿主状态拿不到时的兜底值（与 lib/config.js 的默认一致）。 */
     const DEFAULT_REF = 'TAVILY_API_KEY';
     const DEFAULT_ENDPOINT = 'http://127.0.0.1:8787/v1';
@@ -208,6 +210,15 @@ window.__ModuleLoader__.load({
 .dsm-tv-keyrow-ref{color:var(--dsw-alias-label-tertiary,#999);font-size:12px}
 .dsm-tv-keyrow .dsm-tv-btn{padding:2px 10px;font-size:12px}
 .dsm-tv-keyrow .dsm-tv-confirm{flex-basis:100%;margin-top:4px}
+.dsm-tv-keyrow-usage{flex-basis:100%;display:flex;flex-direction:column;gap:4px;padding-top:2px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary,#c6c9d0)}
+.dsm-tv-usage-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsm-tv-usage-meta{color:var(--dsw-alias-label-tertiary,#999)}
+.dsm-tv-usage-warn{color:var(--dsw-alias-state-warn-primary,#d29922)}
+.dsm-tv-usage-error{color:var(--dsw-alias-state-error-primary,#d92d20)}
+.dsm-tv-meter{height:4px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,#ffffff14);overflow:hidden}
+.dsm-tv-meter-fill{display:block;height:100%;border-radius:999px;background:var(--dsw-alias-state-success-primary,#3fb950);transition:width .25s var(--dsm-tv-ease)}
+.dsm-tv-meter-fill[data-tone=warn]{background:var(--dsw-alias-state-warn-primary,#d29922)}
+.dsm-tv-meter-fill[data-tone=error]{background:var(--dsw-alias-state-error-primary,#d92d20)}
 /* 自带退路输入框：只在宿主没有 SettingsSecretField 时使用，外观尽量贴近它。 */
 .dsm-tv-field{display:flex;flex-direction:column;gap:6px}
 .dsm-tv-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -261,6 +272,27 @@ window.__ModuleLoader__.load({
       cancel: '取消',
       keyAdded: '已添加，下一次搜索起参与轮换。',
       keyRemoved: '已删除 {name}。',
+      usageRefresh: '刷新额度',
+      usageRefreshing: '查询中…',
+      usageLoading: '正在查询额度…',
+      usageLoadFailed: '查询额度失败：{reason}',
+      usageRemaining: '剩余 {remaining}',
+      usageUsedOnly: '已用 {usage}',
+      usageExhausted: '额度已用尽',
+      usagePaygoActive: '按量付费中',
+      usagePlanRatio: '套餐 {used} / {limit}',
+      usagePlanUsed: '套餐已用 {used}',
+      usageKeyCap: 'Key 上限 {used} / {limit}',
+      usagePaygoRatio: '按量 {used} / {limit}',
+      usagePaygoUsed: '按量已用 {used}',
+      usageInvalidKey: 'API Key 无效（HTTP 401）',
+      usageForbidden: 'API Key 已被禁用（HTTP 403）',
+      usageRateLimited: '额度查询触发限流（HTTP 429），请稍后再试',
+      usageRateLimitedRetry: '额度查询触发限流（HTTP 429），约 {seconds} 秒后再试',
+      usageUnsupported: '当前端点不支持查询额度',
+      usageKeyFailed: '额度查询失败：{reason}',
+      usageHint: '额度缓存 10 分钟（受 Tavily 查询频率限制），点「刷新额度」可重新获取。',
+      usageMultiHint: '额度缓存 10 分钟；同一 Tavily 账号下的多个 key 共享套餐额度，此处按各 key 分别展示。',
       serverTitle: '搜索接口',
       nativeTestTitle: 'Tavily 搜索',
       serverEndpoint: 'Messages 地址：',
@@ -396,6 +428,27 @@ window.__ModuleLoader__.load({
       cancel: 'Cancel',
       keyAdded: 'Added; it joins the rotation from the next search.',
       keyRemoved: 'Removed {name}.',
+      usageRefresh: 'Refresh credits',
+      usageRefreshing: 'Checking…',
+      usageLoading: 'Checking credits…',
+      usageLoadFailed: 'Could not check credits: {reason}',
+      usageRemaining: '{remaining} left',
+      usageUsedOnly: '{usage} used',
+      usageExhausted: 'Out of credits',
+      usagePaygoActive: 'Pay-as-you-go',
+      usagePlanRatio: 'Plan {used} / {limit}',
+      usagePlanUsed: 'Plan used {used}',
+      usageKeyCap: 'Key cap {used} / {limit}',
+      usagePaygoRatio: 'PAYGO {used} / {limit}',
+      usagePaygoUsed: 'PAYGO {used} used',
+      usageInvalidKey: 'Invalid API key (HTTP 401)',
+      usageForbidden: 'API key disabled (HTTP 403)',
+      usageRateLimited: 'Usage check rate-limited (HTTP 429); try again later',
+      usageRateLimitedRetry: 'Usage check rate-limited (HTTP 429); retry in ~{seconds}s',
+      usageUnsupported: 'This endpoint does not support usage checks',
+      usageKeyFailed: 'Usage check failed: {reason}',
+      usageHint: 'Credit data is cached for 10 minutes (Tavily rate-limits usage checks); click Refresh credits to re-fetch.',
+      usageMultiHint: 'Cached for 10 minutes; multiple keys under the same Tavily account share plan credits and are shown per key.',
       serverTitle: 'Search endpoint',
       nativeTestTitle: 'Tavily search',
       serverEndpoint: 'Messages: ',
@@ -1040,17 +1093,111 @@ window.__ModuleLoader__.load({
       return slot.tail ? `…${slot.tail}` : slot.ref;
     }
 
+    /** 剩余额度低于 10% 时标成 warn，方便提前补 key 或切套餐。 */
+    const LOW_QUOTA_RATIO = 0.1;
+
+    function formatCredits(value) {
+      return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en-US') : String(value ?? '');
+    }
+
+    function usageToneOf(item) {
+      if (!item || !item.ok) {
+        return item?.code === 'rate_limited' || item?.code === 'unsupported' ? 'warn' : 'error';
+      }
+      if (item.exhausted) return 'error';
+      if (item.paygoActive) return 'warn';
+      if (item.remaining !== null && typeof item.limit === 'number' && item.limit > 0 && item.remaining / item.limit <= LOW_QUOTA_RATIO) {
+        return 'warn';
+      }
+      return item.remaining !== null ? 'ok' : 'quiet';
+    }
+
+    function usageErrorText(item, t) {
+      if (item.code === 'invalid_key') return t('usageInvalidKey');
+      if (item.code === 'forbidden') return t('usageForbidden');
+      if (item.code === 'rate_limited') {
+        return item.retryAfterSec ? t('usageRateLimitedRetry', { seconds: item.retryAfterSec }) : t('usageRateLimited');
+      }
+      if (item.code === 'unsupported') return t('usageUnsupported');
+      return t('usageKeyFailed', { reason: item.reason || 'unknown' });
+    }
+
+    /** 单条 key 行内的额度展示；未查询（idle / 缺省）时不占位。 */
+    function renderKeyUsage(slot, usage, t) {
+      if (!usage || usage.phase === 'idle') return null;
+      const item = usage.byRef?.[slot.ref];
+      if (!item) {
+        if (usage.phase !== 'loading') return null;
+        return h('div', { key: 'usage', className: 'dsm-tv-keyrow-usage' }, h('span', { className: 'dsm-tv-usage-meta' }, t('usageLoading')));
+      }
+      if (!item.ok) {
+        const toneClass = item.code === 'rate_limited' || item.code === 'unsupported' ? 'dsm-tv-usage-warn' : 'dsm-tv-usage-error';
+        return h('div', { key: 'usage', className: 'dsm-tv-keyrow-usage' }, h('span', { className: toneClass }, usageErrorText(item, t)));
+      }
+
+      const tone = usageToneOf(item);
+      let badgeText;
+      if (item.exhausted) badgeText = t('usageExhausted');
+      else if (item.paygoActive) badgeText = t('usagePaygoActive');
+      else if (item.remaining !== null && item.remaining !== undefined) {
+        badgeText = t('usageRemaining', { remaining: formatCredits(item.remaining) });
+      } else if (item.usage !== null && item.usage !== undefined) {
+        badgeText = t('usageUsedOnly', { usage: formatCredits(item.usage) });
+      }
+
+      const parts = [];
+      const account = item.account ?? {};
+      const keyInfo = item.key ?? {};
+      if (account.plan) parts.push(account.plan);
+      if (typeof account.planLimit === 'number' && typeof account.planUsage === 'number') {
+        parts.push(t('usagePlanRatio', { used: formatCredits(account.planUsage), limit: formatCredits(account.planLimit) }));
+      } else if (typeof account.planUsage === 'number') {
+        parts.push(t('usagePlanUsed', { used: formatCredits(account.planUsage) }));
+      }
+      if (typeof keyInfo.limit === 'number' && typeof keyInfo.usage === 'number') {
+        parts.push(t('usageKeyCap', { used: formatCredits(keyInfo.usage), limit: formatCredits(keyInfo.limit) }));
+      }
+      if (typeof account.paygoLimit === 'number' && typeof account.paygoUsage === 'number') {
+        parts.push(t('usagePaygoRatio', { used: formatCredits(account.paygoUsage), limit: formatCredits(account.paygoLimit) }));
+      } else if (typeof account.paygoUsage === 'number' && account.paygoUsage > 0) {
+        parts.push(t('usagePaygoUsed', { used: formatCredits(account.paygoUsage) }));
+      }
+
+      let meter = null;
+      if (!item.paygoActive && typeof item.limit === 'number' && item.limit > 0 && typeof item.remaining === 'number') {
+        const pct = Math.max(0, Math.min(100, Math.round((item.remaining / item.limit) * 100)));
+        meter = h(
+          'div',
+          { key: 'meter', className: 'dsm-tv-meter', 'aria-hidden': true },
+          h('span', { className: 'dsm-tv-meter-fill', 'data-tone': tone, style: { width: `${pct}%` } }),
+        );
+      }
+
+      return h(
+        'div',
+        { key: 'usage', className: 'dsm-tv-keyrow-usage' },
+        h(
+          'div',
+          { className: 'dsm-tv-usage-row' },
+          badgeText ? badge('usageBadge', tone, badgeText) : null,
+          parts.length > 0 ? h('span', { className: 'dsm-tv-usage-meta' }, parts.join(' · ')) : null,
+        ),
+        meter,
+      );
+    }
+
     /**
      * 「API Key」区块：已配置的 key 逐个列出、各自可删（带二次确认），下面一个输入框往空槽位添加。
      *
-     * @param {{ keys: object, draft: string, keyBusy?: string, confirmRemove?: string, keyNotice?: object }} model
-     *   keys.slots 来自宿主 keys 路由；keyBusy 为 'add' 或正在删除的那个引用名
+     * @param {{ keys: object, usage?: object, draft: string, keyBusy?: string, confirmRemove?: string, keyNotice?: object }} model
+     *   keys.slots 来自宿主 keys 路由；usage 来自宿主 usage 路由；keyBusy 为 'add' 或正在删除的那个引用名
      */
     function renderKeySection(model, actions, t) {
-      const { keys } = model;
+      const { keys, usage } = model;
       const slots = Array.isArray(keys.slots) ? keys.slots : [];
       const configured = slots.filter((slot) => slot.configured);
       const busy = Boolean(model.keyBusy);
+      const usageLoading = usage?.phase === 'loading';
       // 添加到第一个空着且可写的槽位：删掉中间某个后，下次添加正好补回那个空位
       const free = slots.find((slot) => !slot.configured && slot.writable !== false);
 
@@ -1059,6 +1206,11 @@ window.__ModuleLoader__.load({
         head.push(
           configured.length > 0 ? badge('count', 'ok', t('keyCount', { count: configured.length })) : badge('count', 'warn', t('keyUnset')),
         );
+        if (configured.length > 0 && typeof actions.refreshUsage === 'function') {
+          head.push(
+            button('refreshUsage', 'outline', usageLoading ? t('usageRefreshing') : t('usageRefresh'), actions.refreshUsage, usageLoading),
+          );
+        }
       }
       const section = [h('div', { key: 'head', className: 'dsm-tv-section-head' }, head)];
 
@@ -1086,6 +1238,8 @@ window.__ModuleLoader__.load({
             const label = model.keyBusy === slot.ref ? t('removing') : t('remove');
             row.push(button('remove', 'danger', label, () => actions.askRemove(slot.ref), busy || model.confirmRemove === slot.ref));
           }
+          const usageNode = renderKeyUsage(slot, usage, t);
+          if (usageNode) row.push(usageNode);
           if (model.confirmRemove === slot.ref) {
             row.push(
               h(
@@ -1104,6 +1258,12 @@ window.__ModuleLoader__.load({
           return h('li', { key: slot.ref, className: 'dsm-tv-keyrow' }, row);
         });
         section.push(h('ul', { key: 'list', className: 'dsm-tv-keys' }, rows));
+      }
+      if (usage?.phase === 'error') {
+        section.push(notice('usageError', { kind: 'error', text: t('usageLoadFailed', { reason: usage.reason }) }));
+      }
+      if (configured.length > 0 && usage && (usage.phase === 'ready' || usage.phase === 'loading') && Object.keys(usage.byRef ?? {}).length > 0) {
+        section.push(h('p', { key: 'usageHint', className: 'dsm-tv-hint' }, t(configured.length > 1 ? 'usageMultiHint' : 'usageHint')));
       }
       if (configured.length > 1) section.push(h('p', { key: 'rotate', className: 'dsm-tv-hint' }, t('keyRotate')));
 
@@ -1649,8 +1809,18 @@ window.__ModuleLoader__.load({
 
       // ---- 头部状态与页签提醒 ----
       const activeTab = TABS.some(([id]) => id === model.tab) ? model.tab : 'keys';
-      const configuredKeys = (Array.isArray(model.keys.slots) ? model.keys.slots : []).filter((slot) => slot.configured).length;
-      const keyTone = model.keys.phase === 'error' ? 'error' : model.keys.phase !== 'ready' ? undefined : configuredKeys > 0 ? 'ok' : 'warn';
+      const configuredSlots = (Array.isArray(model.keys.slots) ? model.keys.slots : []).filter((slot) => slot.configured);
+      const configuredKeys = configuredSlots.length;
+      let keyTone = model.keys.phase === 'error' ? 'error' : model.keys.phase !== 'ready' ? undefined : configuredKeys > 0 ? 'ok' : 'warn';
+      if (keyTone === 'ok' && model.usage?.phase === 'ready') {
+        const usageItems = configuredSlots.map((slot) => model.usage.byRef?.[slot.ref]).filter(Boolean);
+        // 只有全部已配置 key 都确认失效或耗尽时才升级提醒，只要还有可用 key 就不误报。
+        if (usageItems.length === configuredKeys) {
+          const isAuthFail = (item) => !item.ok && (item.code === 'invalid_key' || item.code === 'forbidden');
+          if (usageItems.every(isAuthFail)) keyTone = 'error';
+          else if (usageItems.every((item) => (item.ok ? item.exhausted === true : isAuthFail(item)))) keyTone = 'warn';
+        }
+      }
       const version = model.update?.version;
       // 刚更新成功时运行版本要等重启才换，此时不再提醒「有新版本」
       const updateReady = version?.phase === 'ready' && version.updateAvailable && model.update.operation?.state !== 'succeeded';
@@ -1817,6 +1987,9 @@ window.__ModuleLoader__.load({
       // `web` 命名空间（提供方选择）同理排在最后；旧版 DSH 没有它，selectionForm 可能是 undefined
       const [selectionSnapshot, setSelectionSnapshot] = useState(() => api.selectionForm?.getSnapshot?.());
       const [tab, setTab] = useState('keys');
+      // 额度状态同样排在既有 hooks 之后，不打乱 useUpdater 之前的调用顺序
+      const [usage, setUsage] = useState({ phase: 'idle', byRef: {} });
+      const [usageToken] = useState(() => ({ id: 0 }));
 
       const web = webModel(webSnapshot);
       const apiModel = webModel(apiSnapshot);
@@ -1841,11 +2014,36 @@ window.__ModuleLoader__.load({
         setKeys((previous) => ({ ...previous, phase: 'loading' }));
         try {
           const payload = await request(KEYS_PATH, 'GET');
-          setKeys({ phase: 'ready', slots: Array.isArray(payload.keys) ? payload.keys : [] });
+          setKeys((previous) => ({
+            phase: 'ready',
+            slots: Array.isArray(payload.keys) ? payload.keys : [],
+            revision: (previous.revision ?? 0) + 1,
+          }));
         } catch (error) {
-          setKeys((previous) => ({ phase: 'error', slots: previous.slots, reason: errorText(error) }));
+          setKeys((previous) => ({ phase: 'error', slots: previous.slots, revision: previous.revision, reason: errorText(error) }));
         }
       }, []);
+
+      const loadUsage = useCallback(
+        async (force = false) => {
+          const seq = ++usageToken.id;
+          // 保留上次查到的各 key 额度：刷新期间行内不闪
+          setUsage((previous) => ({ ...previous, phase: 'loading', reason: undefined }));
+          try {
+            const payload = await request(force ? `${USAGE_PATH}?force=1` : USAGE_PATH, 'GET');
+            if (usageToken.id !== seq) return;
+            const byRef = {};
+            for (const item of Array.isArray(payload.keys) ? payload.keys : []) {
+              if (item?.ref) byRef[item.ref] = item;
+            }
+            setUsage({ phase: 'ready', checkedAt: payload.checkedAt, byRef });
+          } catch (error) {
+            if (usageToken.id !== seq) return;
+            setUsage((previous) => ({ ...previous, phase: 'error', reason: errorText(error) }));
+          }
+        },
+        [usageToken],
+      );
 
       const loadWebKey = useCallback(async () => {
         if (!activeKeyRef) return;
@@ -1864,6 +2062,25 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         loadKeys();
       }, [loadKeys]);
+
+      // 打开卡片且 key 列表就绪（或增删 / 替换 key）后自动查额度；默认走宿主 10 分钟缓存，避免触发 Tavily 限流。
+      const hasConfiguredKeys = keys.phase === 'ready' && (Array.isArray(keys.slots) ? keys.slots : []).some((slot) => slot.configured);
+      useEffect(() => {
+        if (keys.phase !== 'ready') return;
+        if (!hasConfiguredKeys) {
+          usageToken.id += 1;
+          setUsage({ phase: 'idle', byRef: {} });
+          return;
+        }
+        loadUsage(false);
+      }, [keys.phase, keys.revision, hasConfiguredKeys, loadUsage, usageToken]);
+
+      useEffect(
+        () => () => {
+          usageToken.id += 1;
+        },
+        [usageToken],
+      );
 
       useEffect(() => {
         loadWebKey();
@@ -2016,6 +2233,7 @@ window.__ModuleLoader__.load({
         {
           status,
           keys,
+          usage,
           draft,
           keyBusy,
           confirmRemove,
@@ -2043,6 +2261,7 @@ window.__ModuleLoader__.load({
           askRemove: (ref) => setConfirmRemove(ref),
           cancelRemove: () => setConfirmRemove(undefined),
           removeKey,
+          refreshUsage: () => loadUsage(true),
           wire: () => writeWeb('set'),
           unwire: () => writeWeb('unset'),
           runTest,

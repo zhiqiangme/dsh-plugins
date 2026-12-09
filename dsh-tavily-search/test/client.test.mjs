@@ -1551,3 +1551,290 @@ test('插件更新 UI：卸载被拒时说明原因与补回失败，并展开�
   const lost = view({ operation: { ...operation, reselectFailure: 'lock-timeout' } });
   assert.match(text(lost), /自动补回失败：lock-timeout/);
 });
+
+test('API Key 额度展示：加载中、剩余额度与进度条、低额度预警、按量付费、单 Key 限额与刷新按钮', () => {
+  const { module, t } = boot();
+  const calls = [];
+  const spy = new Proxy({}, { get: (_target, name) => (...args) => calls.push([name, ...args]) });
+
+  const loading = render(
+    module.renderCard(readyModel({ usage: { phase: 'loading', byRef: {} } }), spy, t),
+  );
+  assert.match(text(loading), /正在查询额度/);
+  assert.equal(buttonByLabel(loading, '查询中…').props.disabled, true);
+
+  const normal = render(
+    module.renderCard(
+      readyModel({
+        usage: {
+          phase: 'ready',
+          byRef: {
+            TAVILY_API_KEY: {
+              ref: 'TAVILY_API_KEY',
+              ok: true,
+              remaining: 880,
+              limit: 1000,
+              usage: 120,
+              exhausted: false,
+              paygoActive: false,
+              key: { usage: 120, limit: 500, remaining: 380 },
+              account: { plan: 'Researcher', planUsage: 120, planLimit: 1000, planRemaining: 880, paygoUsage: 0, paygoLimit: null },
+            },
+          },
+        },
+      }),
+      spy,
+      t,
+    ),
+  );
+  const normalText = text(normal);
+  assert.match(normalText, /剩余 880/);
+  assert.match(normalText, /Researcher · 套餐 120 \/ 1,000 · Key 上限 120 \/ 500/);
+  assert.match(normalText, /额度缓存 10 分钟/);
+  const fill = collect(normal, (node) => node.props?.className === 'dsm-tv-meter-fill')[0];
+  assert.equal(fill.props['data-tone'], 'ok');
+  assert.equal(fill.props.style.width, '88%');
+  buttonByLabel(normal, '刷新额度').props.onClick();
+  assert.deepEqual(calls, [['refreshUsage']]);
+
+  // 剩余 <= 10% 标 warn
+  const low = render(
+    module.renderCard(
+      readyModel({
+        usage: {
+          phase: 'ready',
+          byRef: {
+            TAVILY_API_KEY: {
+              ref: 'TAVILY_API_KEY',
+              ok: true,
+              remaining: 80,
+              limit: 1000,
+              usage: 920,
+              exhausted: false,
+              paygoActive: false,
+              key: { usage: 920, limit: null },
+              account: { plan: 'Researcher', planUsage: 920, planLimit: 1000, paygoUsage: 0, paygoLimit: null },
+            },
+          },
+        },
+      }),
+      actions,
+      t,
+    ),
+  );
+  assert.equal(collect(low, (node) => node.props?.className === 'dsm-tv-meter-fill')[0].props['data-tone'], 'warn');
+
+  // 按量付费中
+  const paygo = render(
+    module.renderCard(
+      readyModel({
+        usage: {
+          phase: 'ready',
+          byRef: {
+            TAVILY_API_KEY: {
+              ref: 'TAVILY_API_KEY',
+              ok: true,
+              remaining: 0,
+              limit: 4000,
+              usage: 4000,
+              exhausted: false,
+              paygoActive: true,
+              key: { usage: 4025, limit: null },
+              account: { plan: 'Project', planUsage: 4000, planLimit: 4000, paygoUsage: 25, paygoLimit: 100 },
+            },
+          },
+        },
+      }),
+      actions,
+      t,
+    ),
+  );
+  assert.match(text(paygo), /按量付费中/);
+  assert.match(text(paygo), /按量 25 \/ 100/);
+  assert.equal(collect(paygo, (node) => node.props?.className === 'dsm-tv-meter').length, 0);
+});
+
+test('API Key 额度异常与头部提醒：错误分类展示，仅全部不可用时升级提醒', () => {
+  const { module, t } = boot();
+  const mixed = render(
+    module.renderCard(
+      readyModel({
+        keys: { phase: 'ready', slots: slots(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']) },
+        usage: {
+          phase: 'ready',
+          byRef: {
+            TAVILY_API_KEY: { ref: 'TAVILY_API_KEY', ok: true, remaining: 500, limit: 1000, usage: 500, exhausted: false, paygoActive: false, account: { plan: 'Researcher', planUsage: 500, planLimit: 1000 } },
+            TAVILY_API_KEY_2: { ref: 'TAVILY_API_KEY_2', ok: false, code: 'invalid_key', reason: 'HTTP 401' },
+            TAVILY_API_KEY_3: { ref: 'TAVILY_API_KEY_3', ok: false, code: 'forbidden', reason: 'HTTP 403' },
+            TAVILY_API_KEY_4: { ref: 'TAVILY_API_KEY_4', ok: false, code: 'rate_limited', retryAfterSec: 45, reason: 'HTTP 429' },
+            TAVILY_API_KEY_5: { ref: 'TAVILY_API_KEY_5', ok: false, code: 'unsupported', reason: 'HTTP 404' },
+          },
+        },
+      }),
+      actions,
+      t,
+    ),
+  );
+  const mixedText = text(mixed);
+  assert.match(mixedText, /API Key 无效（HTTP 401）/);
+  assert.match(mixedText, /API Key 已被禁用（HTTP 403）/);
+  assert.match(mixedText, /约 45 秒后再试/);
+  assert.match(mixedText, /当前端点不支持查询额度/);
+  assert.match(mixedText, /同一 Tavily 账号下的多个 key 共享套餐额度/);
+  assert.equal(chipOf(mixed, 'API Key').props['data-tone'], 'ok', '仍有可用 key 时不升级提醒');
+  assert.equal(tabMark(mixed, 'API Key'), undefined);
+
+  const allExhausted = render(
+    module.renderCard(
+      readyModel({
+        usage: {
+          phase: 'ready',
+          byRef: {
+            TAVILY_API_KEY: { ref: 'TAVILY_API_KEY', ok: true, remaining: 0, limit: 1000, usage: 1000, exhausted: true, paygoActive: false, account: { plan: 'Researcher', planUsage: 1000, planLimit: 1000 } },
+          },
+        },
+      }),
+      actions,
+      t,
+    ),
+  );
+  assert.match(text(allExhausted), /额度已用尽/);
+  assert.equal(chipOf(allExhausted, 'API Key').props['data-tone'], 'warn');
+  assert.equal(tabMark(allExhausted, 'API Key'), 'warn');
+
+  const allInvalid = render(
+    module.renderCard(
+      readyModel({
+        usage: {
+          phase: 'ready',
+          byRef: { TAVILY_API_KEY: { ref: 'TAVILY_API_KEY', ok: false, code: 'invalid_key', reason: 'HTTP 401' } },
+        },
+      }),
+      actions,
+      t,
+    ),
+  );
+  assert.equal(chipOf(allInvalid, 'API Key').props['data-tone'], 'error');
+  assert.equal(tabMark(allInvalid, 'API Key'), 'error');
+
+  const routeError = render(
+    module.renderCard(readyModel({ usage: { phase: 'error', byRef: {}, reason: 'HTTP 500' } }), actions, t),
+  );
+  assert.match(text(routeError), /查询额度失败：HTTP 500/);
+});
+
+test('打开卡片自动查额度：有 key 时走缓存自动请求 /usage，点刷新带 ?force=1，无 key 不请求', async () => {
+  async function mountWithKeys(keySlots) {
+    const requests = [];
+    const fetcher = async (path) => {
+      requests.push(path);
+      if (path === '/plugins/dsh-tavily-search/status') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, endpoint: ENDPOINT, apiEndpoint: API_ENDPOINT, server: { state: 'listening', reason: '' } }) };
+      }
+      if (path === '/plugins/dsh-tavily-search/keys') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, keys: keySlots }) };
+      }
+      if (path.startsWith('/plugins/dsh-tavily-search/usage')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            checkedAt: '2026-12-09T00:00:00.000Z',
+            keys: [
+              {
+                ref: 'TAVILY_API_KEY',
+                tail: 'abcd',
+                ok: true,
+                remaining: path.includes('force=1') ? 875 : 880,
+                limit: 1000,
+                usage: path.includes('force=1') ? 125 : 120,
+                exhausted: false,
+                paygoActive: false,
+                key: { usage: 120, limit: null },
+                account: { plan: 'Researcher', planUsage: 120, planLimit: 1000, paygoUsage: 0, paygoLimit: null },
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, currentVersion: '26.12.7', latestVersion: '26.12.7', updateAvailable: false }) };
+    };
+
+    const states = [];
+    const callbacks = [];
+    const effects = [];
+    let stateIdx = 0;
+    let cbIdx = 0;
+    let effectIdx = 0;
+    const pendingEffects = [];
+    const depsChanged = (prevDeps, nextDeps) =>
+      !prevDeps || !nextDeps || prevDeps.length !== nextDeps.length || nextDeps.some((d, i) => !Object.is(d, prevDeps[i]));
+    const react = {
+      ...React,
+      useState: (initial) => {
+        const idx = stateIdx++;
+        if (!(idx in states)) states[idx] = typeof initial === 'function' ? initial() : initial;
+        return [states[idx], (value) => { states[idx] = typeof value === 'function' ? value(states[idx]) : value; }];
+      },
+      useCallback: (fn, deps) => {
+        const idx = cbIdx++;
+        const prev = callbacks[idx];
+        if (!prev || depsChanged(prev.deps, deps)) callbacks[idx] = { fn, deps };
+        return callbacks[idx].fn;
+      },
+      useEffect: (fn, deps) => {
+        const idx = effectIdx++;
+        const prev = effects[idx];
+        if (!prev || depsChanged(prev.deps, deps)) {
+          effects[idx] = { deps, cleanup: prev?.cleanup };
+          pendingEffects.push({ idx, fn });
+        }
+      },
+    };
+
+    const { cards } = boot({ react, fetchImpl: fetcher });
+    const props = { ...cards[0].spec.inject(), view: 'page' };
+    const step = async () => {
+      stateIdx = 0;
+      cbIdx = 0;
+      effectIdx = 0;
+      const tree = render(cards[0].component(props));
+      for (const item of pendingEffects.splice(0)) {
+        effects[item.idx].cleanup?.();
+        effects[item.idx].cleanup = item.fn();
+      }
+      await flush();
+      return tree;
+    };
+
+    // 第 1 轮触发 loadKeys；第 2 轮 keys 就绪后自动触发 loadUsage(false)；第 3 轮渲染拿到额度后的视图
+    await step();
+    await step();
+    const tree = await step();
+    return { requests, tree, step };
+  }
+
+  const withKey = await mountWithKeys(slots(['abcd']));
+  assert.deepEqual(
+    withKey.requests.filter((path) => path.includes('/usage')),
+    ['/plugins/dsh-tavily-search/usage'],
+  );
+  assert.match(text(withKey.tree), /剩余 880/);
+
+  await buttonByLabel(withKey.tree, '刷新额度').props.onClick();
+  await flush();
+  const refreshed = await withKey.step();
+  assert.deepEqual(
+    withKey.requests.filter((path) => path.includes('/usage')),
+    ['/plugins/dsh-tavily-search/usage', '/plugins/dsh-tavily-search/usage?force=1'],
+  );
+  assert.match(text(refreshed), /剩余 875/);
+
+  const withoutKey = await mountWithKeys(slots([]));
+  assert.deepEqual(
+    withoutKey.requests.filter((path) => path.includes('/usage')),
+    [],
+    '没有配置任何 key 时不请求 /usage',
+  );
+});

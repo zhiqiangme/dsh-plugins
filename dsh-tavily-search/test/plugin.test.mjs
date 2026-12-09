@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { apply, inject, name } from '../lib/index.js';
-import { createKeyInspector, createKeyResolver, importLegacyKey, keyTail, ShimRuntime } from '../lib/runtime.js';
+import { createKeyEntriesResolver, createKeyInspector, createKeyResolver, importLegacyKey, keyTail, ShimRuntime } from '../lib/runtime.js';
+import { USAGE_PATH } from '../lib/web.js';
 import { dshBody, freePort, memoryLogger, okTavily, post, startMockTavily } from './helpers.mjs';
 
 /** 替身凭据服务：只实现插件用到的 resolve / describe / set。 */
@@ -188,6 +189,64 @@ test('createKeyInspector：逐槽位报告配置 / 可写 / 末 4 位，绝不�
   const fromEnv = await createKeyInspector({ get: () => undefined }, refs, { TAVILY_API_KEY_2: 'tvly-env-key-wxyz' })();
   assert.deepEqual(fromEnv[1], { ref: 'TAVILY_API_KEY_2', configured: true, writable: false, source: 'env', tail: 'wxyz' });
   assert.equal(fromEnv[0].configured, false);
+});
+
+test('createKeyEntriesResolver：只返回已配置槽位的引用名、明文值与末 4 位', async () => {
+  const refs = ['TAVILY_API_KEY', 'TAVILY_API_KEY_2', 'TAVILY_API_KEY_3'];
+  const credentials = fakeCredentials({ TAVILY_API_KEY: 'tvly-0123456789abcd', TAVILY_API_KEY_3: ' short ' });
+  assert.deepEqual(await createKeyEntriesResolver({ get: () => credentials }, refs)(), [
+    { ref: 'TAVILY_API_KEY', value: 'tvly-0123456789abcd', tail: 'abcd' },
+    { ref: 'TAVILY_API_KEY_3', value: 'short', tail: '' },
+  ]);
+  assert.deepEqual(await createKeyEntriesResolver({ get: () => undefined }, refs, { TAVILY_API_KEY_2: 'tvly-env-key-wxyz' })(), [
+    { ref: 'TAVILY_API_KEY_2', value: 'tvly-env-key-wxyz', tail: 'wxyz' },
+  ]);
+});
+
+test('apply：面板 /usage 路由可查各已配置 key 额度，禁用状态同样可用且不回显完整 key', async (t) => {
+  const scenario = {
+    requests: [],
+    handler: (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        key: { usage: 40, limit: null },
+        account: { current_plan: 'Researcher', plan_usage: 40, plan_limit: 1000, paygo_usage: 0, paygo_limit: null },
+      }));
+    },
+  };
+  const mock = await startMockTavily(scenario);
+  t.after(() => mock.server.close());
+
+  const routes = new Map();
+  const webServer = {
+    register(route) {
+      routes.set(route.path, route);
+      return () => routes.delete(route.path);
+    },
+  };
+  const secret = 'tvly-live-quota-abcd';
+  const ctx = fakeContext({ credentials: fakeCredentials({ TAVILY_API_KEY: secret }), webServer });
+  apply(ctx, { enabled: false, tavilyBaseUrl: `http://127.0.0.1:${mock.port}` });
+  t.after(() => ctx.dispose());
+
+  let status = 0;
+  let body;
+  const req = { method: 'GET', url: USAGE_PATH, headers: { host: '127.0.0.1:3000' }, socket: { remoteAddress: '127.0.0.1' } };
+  const res = {
+    writeHead(code) { status = code; },
+    end(payload) { body = JSON.parse(payload); },
+  };
+  await routes.get(USAGE_PATH).handler(req, res);
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.keys.length, 1);
+  assert.equal(body.keys[0].ref, 'TAVILY_API_KEY');
+  assert.equal(body.keys[0].tail, 'abcd');
+  assert.equal(body.keys[0].remaining, 960);
+  assert.equal(JSON.stringify(body).includes(secret), false);
+  assert.equal(scenario.requests[0].method, 'GET');
+  assert.equal(scenario.requests[0].url, '/usage');
+  assert.equal(scenario.requests[0].auth, `Bearer ${secret}`);
 });
 
 test('apply：多个 key 轮流用，被拒的 key 自动跳过', async (t) => {

@@ -35,7 +35,7 @@ DSH 网页搜索 ─ 旧版 POST /v1/messages ─────┐
 
 | 区块 | 做什么 | 走哪条通道 |
 | --- | --- | --- |
-| **API Key** | 可添加多个 Tavily API Key（最多 10 个），逐个列出、各自单独删除（删除前二次确认）；列表只显示末 4 位用于辨认，从不回显完整值 | 写入 / 删除走 DSH 凭据库（`remote.credentials`），与内置「网页搜索」页同一条路；列表走宿主半侧路由 `/plugins/dsh-tavily-search/keys` |
+| **API Key** | 可添加多个 Tavily API Key（最多 10 个），逐个列出、各自单独删除（删除前二次确认）；列表只显示末 4 位用于辨认，从不回显完整值；打开卡片时自动按各 key 展示 Tavily 剩余额度（套餐、单 key 限额与按量状态），支持手动刷新 | 写入 / 删除走 DSH 凭据库（`remote.credentials`），与内置「网页搜索」页同一条路；列表走 `/plugins/dsh-tavily-search/keys`；额度走 `/plugins/dsh-tavily-search/usage`（宿主端按 key 缓存 10 分钟，避免触发 Tavily `/usage` 限流，点「刷新额度」绕过缓存） |
 | **网页搜索接入** | 接入 Tavily 或恢复默认搜索。旧宿主通过兼容接口接入 | 新宿主写入 `web.searchProvider`；旧宿主用搜索接口地址与占位凭据 |
 | **插件更新** | 显示当前运行版本与 npm 最新版本，可通过 DSH 官方插件管理器一键更新到兼容正式版 | `/plugins/dsh-tavily-search/version` 查询 npm 官方源与 npmmirror，取较高版本并缓存 10 分钟。`pluginManager.listBundles/listVersions` 确定更新资格、目标版本和注册表，`updateBundle` 执行安装 |
 | **搜索接口** | 「测试搜索」调用 Tavily。旧宿主会显示本地兼容接口状态，并通过该接口测试 | 宿主半侧路由 `/plugins/dsh-tavily-search/status`、`/test` |

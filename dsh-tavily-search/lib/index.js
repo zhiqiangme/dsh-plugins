@@ -17,8 +17,17 @@
 
 import { autoConnect } from './auto-connect.js';
 import { parseEnvFile, resolvePluginConfig } from './config.js';
-import { createKeyInspector, createKeyResolver, getService, importLegacyKey, ShimRuntime, whenService } from './runtime.js';
+import {
+  createKeyEntriesResolver,
+  createKeyInspector,
+  createKeyResolver,
+  getService,
+  importLegacyKey,
+  ShimRuntime,
+  whenService,
+} from './runtime.js';
 import { createTavilySearch, parseSearchApiRequest } from './shim.js';
+import { createUsageChecker } from './usage.js';
 import { registerPanelRoutes } from './web.js';
 
 /** 插件名（日志前缀）。 */
@@ -41,11 +50,15 @@ export function apply(ctx, config) {
   const resolved = resolvePluginConfig(config);
 
   const inspectKeys = createKeyInspector(ctx, resolved.apiKeyRefs);
+  const checkUsage = createUsageChecker({
+    resolveKeyEntries: createKeyEntriesResolver(ctx, resolved.apiKeyRefs),
+    tavilyBaseUrl: resolved.shim.tavilyBaseUrl,
+  });
 
   if (!resolved.enabled) {
     logger.info(`[${name}] 已禁用（enabled: false），不监听搜索接口`);
-    // 卡片仍要能显示"已禁用"，而不是一直转圈读不到状态；key 照样能管理
-    registerPanelRoutes(ctx, { logger, resolved, runtime: undefined, inspectKeys });
+    // 卡片仍要能显示"已禁用"，而不是一直转圈读不到状态；key 与额度照样能查看管理
+    registerPanelRoutes(ctx, { logger, resolved, runtime: undefined, inspectKeys, checkUsage });
     return;
   }
 
@@ -87,8 +100,8 @@ export function apply(ctx, config) {
 
   const runtime = new ShimRuntime({ ...resolved, resolveApiKey, missingKeyHint, search, logger, label: name });
 
-  // 卡片的状态 / 测试路由：与监听结果无关，先挂上，端口冲突时打开卡片也能看到原因
-  registerPanelRoutes(ctx, { logger, resolved, runtime, inspectKeys, getNativeProvider: () => nativeProvider });
+  // 卡片的状态 / 测试 / 额度路由：与监听结果无关，先挂上，端口冲突时打开卡片也能看到原因
+  registerPanelRoutes(ctx, { logger, resolved, runtime, inspectKeys, checkUsage, getNativeProvider: () => nativeProvider });
 
   const startup = runtime.start();
 

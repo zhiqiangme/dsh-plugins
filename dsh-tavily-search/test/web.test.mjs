@@ -15,6 +15,7 @@ import {
   runTestSearch,
   STATUS_PATH,
   TEST_PATH,
+  USAGE_PATH,
   VERSION_PATH,
 } from '../lib/web.js';
 import { freePort, memoryLogger, okTavily, startMockTavily } from './helpers.mjs';
@@ -162,7 +163,7 @@ function fakeResponse() {
   return res;
 }
 
-test('registerPanelRoutes：注册四条路由，校验来源与方法，卸载时释放', async () => {
+test('registerPanelRoutes：注册五条路由，校验来源与方法，卸载时释放', async () => {
   const routes = new Map();
   const released = [];
   const webServer = {
@@ -175,19 +176,25 @@ test('registerPanelRoutes：注册四条路由，校验来源与方法，卸载�
   const ctx = { webServer, effect: (factory) => disposers.push(factory()) };
   const resolved = resolvePluginConfig({});
   const versionCalls = [];
+  const usageCalls = [];
   registerPanelRoutes(ctx, {
     logger: memoryLogger(),
     resolved,
     runtime: { status: () => ({ state: 'listening', reason: '' }) },
     inspectKeys: async () => [{ ref: 'TAVILY_API_KEY', configured: true, writable: true, tail: 'abcd' }],
+    checkUsage: async (options) => {
+      usageCalls.push(options);
+      return { ok: true, checkedAt: '2026-12-09T00:00:00.000Z', keys: [{ ref: 'TAVILY_API_KEY', ok: true, remaining: 880 }] };
+    },
     checkVersion: async (options) => {
       versionCalls.push(options);
       return { ok: true, currentVersion: '26.10.11', latestVersion: '26.10.12', updateAvailable: true };
     },
   });
 
-  assert.deepEqual([...routes.keys()].sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH, KEYS_PATH].sort());
+  assert.deepEqual([...routes.keys()].sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH, KEYS_PATH, USAGE_PATH].sort());
   assert.equal(STATUS_PATH, '/plugins/dsh-tavily-search/status');
+  assert.equal(USAGE_PATH, '/plugins/dsh-tavily-search/usage');
 
   const ok = fakeResponse();
   await routes.get(STATUS_PATH).handler(fakeRequest('GET'), ok);
@@ -233,8 +240,25 @@ test('registerPanelRoutes：注册四条路由，校验来源与方法，卸载�
   await routes.get(KEYS_PATH).handler(fakeRequest('POST'), keysPost);
   assert.equal(keysPost.status, 405);
 
+  const usage = fakeResponse();
+  await routes.get(USAGE_PATH).handler(fakeRequest('GET', { url: USAGE_PATH }), usage);
+  assert.equal(usage.status, 200);
+  assert.equal(usage.body.keys[0].remaining, 880);
+  const usageForced = fakeResponse();
+  await routes.get(USAGE_PATH).handler(fakeRequest('GET', { url: `${USAGE_PATH}?force=1&ref=TAVILY_API_KEY_2` }), usageForced);
+  assert.deepEqual(usageCalls, [
+    { force: false, refs: undefined },
+    { force: true, refs: ['TAVILY_API_KEY_2'] },
+  ]);
+  const usagePost = fakeResponse();
+  await routes.get(USAGE_PATH).handler(fakeRequest('POST'), usagePost);
+  assert.equal(usagePost.status, 405);
+  const usageForeign = fakeResponse();
+  await routes.get(USAGE_PATH).handler(fakeRequest('GET', { origin: 'https://evil.example', url: USAGE_PATH }), usageForeign);
+  assert.equal(usageForeign.status, 403);
+
   for (const dispose of disposers) dispose();
-  assert.deepEqual(released.sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH, KEYS_PATH].sort());
+  assert.deepEqual(released.sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH, KEYS_PATH, USAGE_PATH].sort());
 });
 
 test('registerPanelRoutes：宿主没有 webServer 时只记 warn，不抛', () => {

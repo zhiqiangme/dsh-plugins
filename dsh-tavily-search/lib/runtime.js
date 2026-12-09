@@ -94,6 +94,26 @@ export function keyTail(value) {
 }
 
 /**
+ * 按凭据引用现取已配置 key 的条目（引用名、明文值、末 4 位），供宿主内部按 key 查询额度使用。
+ * 返回的 value 仅限宿主进程内部出站鉴权，绝不随面板路由输出。
+ *
+ * @returns {() => Promise<Array<{ ref: string, value: string, tail: string }>>}
+ */
+export function createKeyEntriesResolver(ctx, refs, env = process.env) {
+  const list = Array.isArray(refs) ? refs : [refs];
+  return async () => {
+    const credentials = getService(ctx, 'credentials');
+    const entries = await Promise.all(
+      list.map(async (ref) => {
+        const value = await resolveRef(credentials, ref, env);
+        return value ? { ref, value, tail: keyTail(value) } : undefined;
+      }),
+    );
+    return entries.filter(Boolean);
+  };
+}
+
+/**
  * 给插件页卡片列出每个 key 槽位：有没有配置、能不能改、来源，以及末 4 位用于辨认。
  * 完整的值绝不离开宿主进程。凭据服务缺席时按环境变量报告（只读）。
  *
