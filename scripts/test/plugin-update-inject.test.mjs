@@ -11,6 +11,7 @@ import { Context, Service } from '@deepseek-ai/cordis';
 
 const PLUGINS = [
   ['dsh-tavily-search', '@zhiqiangme/dsh-tavily-search'],
+  ['dsh-auto-review', '@zhiqiangme/dsh-auto-review'],
 ];
 const INSTALLED = '26.1.1';
 const LATEST = '26.1.2';

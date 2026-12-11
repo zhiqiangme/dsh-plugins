@@ -35,8 +35,15 @@ jobs:
       - name: Install script test dependencies
         working-directory: scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
+      # 审查增强插件使用宿主同款配置 schema 与真实 cordis；测试前安装锁定的 peer 依赖。
+      - name: Install Auto Review test dependencies
+        working-directory: dsh-auto-review
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test repository scripts
         run: node --test scripts/test/*.test.mjs
       - name: Test Tavily Search
         working-directory: dsh-tavily-search
+        run: node --test test/*.test.mjs
+      - name: Test Auto Review
+        working-directory: dsh-auto-review
         run: node --test test/*.test.mjs

@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 export const REPOSITORY = 'zhiqiangme/dsh-plugins';
 export const PLUGINS = [
   { id: 'tavily-search', directory: 'dsh-tavily-search', name: '@zhiqiangme/dsh-tavily-search' },
+  { id: 'auto-review', directory: 'dsh-auto-review', name: '@zhiqiangme/dsh-auto-review' },
 ];
 
 function pluginById(id) {

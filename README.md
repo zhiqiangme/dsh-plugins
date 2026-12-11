@@ -5,6 +5,7 @@
 | 插件 | npm 包 | 作用 |
 | --- | --- | --- |
 | [dsh-tavily-search](dsh-tavily-search/) | `@zhiqiangme/dsh-tavily-search` | 在 DSH「网页搜索与获取」中选择 Tavily，或在插件卡片里一键接入。兼容旧版 DSH 的搜索接口 |
+| [dsh-auto-review](dsh-auto-review/) | `@zhiqiangme/dsh-auto-review` | 图形化为 DSH 自动审查指定独立模型、将新会话默认权限模式设为自动审查，并支持敏感范围过滤、中文拒绝原因、超时保护与拒绝询问 |
 
 插件自身的行为与配置见各自目录下的 README。
 
@@ -18,6 +19,7 @@
 
 ```powershell
 dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search
+dsh plugin --profile desktop add @zhiqiangme/dsh-auto-review
 ```
 
 重新打开 DSH 即生效，插件出现在「插件」页。装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。
@@ -26,7 +28,9 @@ dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search
 
 ```powershell
 dsh plugin --profile desktop update --latest @zhiqiangme/dsh-tavily-search
+dsh plugin --profile desktop update --latest @zhiqiangme/dsh-auto-review
 dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
+dsh plugin --profile desktop remove @zhiqiangme/dsh-auto-review
 ```
 
 - 更新要带 `--latest`：版本号按日期编排，跨年时主版本号会变（`26.x` → `27.x`），不带它不会升过去。
@@ -42,7 +46,7 @@ dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 双击仓库根目录的 `install-plugins.cmd`（Windows），按提示选（直接回车都是默认项）：
 
 1. 操作：**安装 / 更新**（默认）、卸载、查看安装状态
-2. 插件：**全部**（默认，当前为 Tavily Search）、或单独选择
+2. 插件：**全部**（默认，含 Tavily Search 与自动审查增强）、或单独选择
 3. 装到哪个 DSH：**Desktop**（默认）、Web（`dsh web`）、CLI（`dsh headless`）、全部三个
 
 完成后重启对应的 DSH 生效。双击交互安装到 Desktop 时，最后一步会询问「按回车启动 DSH 桌面版」：回车即启动（桌面版还在运行时会先要求完全退出，否则只会唤醒旧实例），输入其它内容跳过；启动后安装窗口自动关闭。带参数的脚本化调用不询问。也可以在终端里带参数一行跑完（参数都可省略，省略的会询问）：
@@ -50,6 +54,7 @@ dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 ```powershell
 .\install-plugins.cmd --action install --plugins all --profiles desktop --yes
 .\install-plugins.cmd --action install --plugins tavily-search --profiles desktop --yes
+.\install-plugins.cmd --action install --plugins auto-review --profiles desktop --yes
 .\install-plugins.cmd --action status --profiles desktop,web,cli
 .\install-plugins.cmd --help
 ```
@@ -92,13 +97,14 @@ git tag 带插件前缀，例如 `tavily-search-v26.11.12`。
 
 普通代码或文档提交不发布；添加本工作流也不会自动补发现有的 `26.10.16`。
 PR 和 `main` 都会执行 [ci.yml](.github/workflows/ci.yml)：Node 22 / 24，Windows 和 Linux 均测试维护中的插件
-（Tavily Search）与仓库脚本。测试使用内置 runner 和宿主替身，不需要安装 DSH 桌面版或真实后端。
+（Tavily Search、自动审查增强）与仓库脚本。测试使用内置 runner 和宿主替身，不需要安装 DSH 桌面版或真实后端。
 
 ### 首次启用
 
 先把工作流推送到 GitHub，再到以下 npm 包的 **Settings → Trusted publishing** 添加 GitHub Actions（新包需先完成 npm 包初始化）：
 
 - `@zhiqiangme/dsh-tavily-search`
+- `@zhiqiangme/dsh-auto-review`
 
 填写信息：用户 `zhiqiangme`，仓库 `dsh-plugins`，工作流文件名 **`release.yml`**
 （只填文件名），允许直接执行 **`npm publish`**。本工作流未使用 GitHub Environment，环境名称留空。
@@ -141,7 +147,7 @@ CI 使用 GitHub 托管 runner、Node 24、npm ≥11.5.1，以及 `id-token: wri
 文档(repo)：…
 ```
 
-- **范围 = 改动涉及的插件**：`tavily-search`
+- **范围 = 改动涉及的插件**：`tavily-search`、`auto-review`
 - 只涉及仓库级文件（根 `README.md`、`install-plugins.cmd`、`scripts/`），或**同时**涉及多个插件时，用 `repo`
 - 格式为 `类型(范围)：描述`，类型用 `新增 / 修复 / 文档 / 移除 / 调整 / 改进 / 测试`
 

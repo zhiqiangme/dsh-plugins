@@ -5,16 +5,23 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { desktopExeFrom, installInto, resolvePlugins } from '../install-plugins.mjs';
 
-test('Tavily 搜索可按别名与包名单独选择', () => {
-  const [plugin] = resolvePlugins('tavily-search');
-  assert.equal(plugin.name, '@zhiqiangme/dsh-tavily-search');
-  assert.equal(plugin.folder, 'dsh-tavily-search');
-  assert.deepEqual(resolvePlugins(plugin.name), [plugin]);
+test('各插件可按别名、目录名与包名单独选择', () => {
+  const [tavily] = resolvePlugins('tavily-search');
+  assert.equal(tavily.name, '@zhiqiangme/dsh-tavily-search');
+  assert.equal(tavily.folder, 'dsh-tavily-search');
+  assert.deepEqual(resolvePlugins(tavily.name), [tavily]);
+
+  const [autoReview] = resolvePlugins('auto-review');
+  assert.equal(autoReview.name, '@zhiqiangme/dsh-auto-review');
+  assert.equal(autoReview.folder, 'dsh-auto-review');
+  assert.deepEqual(resolvePlugins(autoReview.folder), [autoReview]);
+  assert.deepEqual(resolvePlugins(autoReview.name), [autoReview]);
 });
 
 test('全部即维护中的插件，重复选择只算一次', () => {
-  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search']);
+  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search', 'auto-review']);
   assert.equal(resolvePlugins('tavily-search,tavily-search').length, 1);
+  assert.equal(resolvePlugins('auto-review,auto-review').length, 1);
 });
 
 test('停止维护的插件改由各自目录内的脚本安装，这里不再受理', () => {
