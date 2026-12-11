@@ -18,7 +18,16 @@ window.__ModuleLoader__.load({
 
     const React = require('react');
     const h = React.createElement;
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
+    const {
+      useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+    } = React;
+    // react-dom 在非浏览器测试桩或精简宿主中可能不存在，缺失时自动回退到行内绝对定位弹层。
+    let ReactDOM;
+    try {
+      ReactDOM = require('react-dom');
+    } catch {
+      ReactDOM = undefined;
+    }
 
     const name = 'dsh-auto-review-client';
     const inject = ['slots', 'locale', 'remote', 'configForms'];
@@ -69,14 +78,15 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 [data-plugin-detail="@zhiqiangme/dsh-auto-review"] section[data-plugin-config]{order:-1}
-.dsm-ar-card{--dsm-ar-accent:var(--dsw-alias-state-business-primary,#5686fe);--dsm-ar-text:var(--dsw-alias-label-primary,#e6e6e6);--dsm-ar-muted:var(--dsw-alias-label-secondary,#c6c9d0);--dsm-ar-faint:var(--dsw-alias-label-tertiary,#999);--dsm-ar-line:var(--dsw-alias-border-l2,#36373b);--dsm-ar-line-strong:var(--dsw-alias-border-l3,#4b4d54);--dsm-ar-surface:var(--dsw-alias-bg-layer-2,#25262b);--dsm-ar-base:var(--dsw-alias-bg-base,#1b1c20);--dsm-ar-hover:var(--dsw-alias-interactive-bg-hover,#ffffff14);--dsm-ar-ok:var(--dsw-alias-state-success-primary,#3fb950);--dsm-ar-warn:var(--dsw-alias-state-warn-primary,#f59e0b);--dsm-ar-error:var(--dsw-alias-state-error-primary,#d92d20);--dsm-ar-ease:cubic-bezier(.2,.8,.2,1);min-width:0;box-sizing:border-box;border:1px solid var(--dsm-ar-line);border-radius:12px;background:var(--dsm-ar-surface);color:var(--dsm-ar-text);font-size:13px;line-height:1.55}
-.dsm-ar-card *{box-sizing:border-box}
+.dsm-ar-card,.dsm-ar-picker-menu{--dsm-ar-accent:var(--dsw-alias-state-business-primary,#5686fe);--dsm-ar-text:var(--dsw-alias-label-primary,#e6e6e6);--dsm-ar-muted:var(--dsw-alias-label-secondary,#c6c9d0);--dsm-ar-faint:var(--dsw-alias-label-tertiary,#999);--dsm-ar-line:var(--dsw-alias-border-l2,#36373b);--dsm-ar-line-soft:var(--dsw-alias-border-l1,#ffffff0f);--dsm-ar-line-strong:var(--dsw-alias-border-l3,#4b4d54);--dsm-ar-surface:var(--dsw-alias-bg-layer-2,#25262b);--dsm-ar-base:var(--dsw-alias-bg-base,#1b1c20);--dsm-ar-raised:var(--dsw-alias-button-elevated-fill,var(--dsw-alias-bg-layer-3,#34363e));--dsm-ar-fill:var(--dsw-alias-interactive-bg-hover,#ffffff12);--dsm-ar-hover:var(--dsw-alias-interactive-bg-hover,#ffffff14);--dsm-ar-hover-strong:var(--dsw-alias-interactive-bg-active,#ffffff1f);--dsm-ar-ok:var(--dsw-alias-state-success-primary,#3fb950);--dsm-ar-warn:var(--dsw-alias-state-warn-primary,#f59e0b);--dsm-ar-error:var(--dsw-alias-state-error-primary,#d92d20);--dsm-ar-ease:cubic-bezier(.2,.8,.2,1);--dsm-ar-spring:cubic-bezier(.34,1.56,.64,1);box-sizing:border-box;color:var(--dsm-ar-text);font-size:13px;line-height:1.55}
+.dsm-ar-card{min-width:0;border:1px solid var(--dsm-ar-line);border-radius:12px;background:var(--dsm-ar-surface)}
+.dsm-ar-card *,.dsm-ar-picker-menu *{box-sizing:border-box}
 .dsm-ar-head{padding:18px 20px 14px}
 .dsm-ar-title{color:var(--dsm-ar-text);font-size:16px;font-weight:600;line-height:1.4}
 .dsm-ar-desc{margin:4px 0 0;color:var(--dsm-ar-muted);font-size:12px;line-height:1.5}
 .dsm-ar-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.dsm-ar-chip{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border:0;border-radius:999px;background:var(--dsm-ar-hover);color:var(--dsm-ar-muted);font:inherit;font-size:12px;line-height:20px;cursor:pointer;transition:color .15s ease}
-.dsm-ar-chip:hover{color:var(--dsm-ar-text)}
+.dsm-ar-chip{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border:0;border-radius:999px;background:var(--dsm-ar-hover);color:var(--dsm-ar-muted);font:inherit;font-size:12px;line-height:20px;cursor:pointer;transition:color .15s ease,background-color .15s ease}
+.dsm-ar-chip:hover{color:var(--dsm-ar-text);background:var(--dsm-ar-hover-strong)}
 .dsm-ar-chip b{color:var(--dsm-ar-text);font-weight:500}
 .dsm-ar-chip-dot{flex:none;width:6px;height:6px;border-radius:50%;color:var(--dsm-ar-faint);background:currentColor}
 .dsm-ar-chip[data-tone=ok] .dsm-ar-chip-dot{color:var(--dsm-ar-ok)}
@@ -88,32 +98,102 @@ window.__ModuleLoader__.load({
 .dsm-ar-tab:hover,.dsm-ar-tab[aria-selected=true]{color:var(--dsm-ar-text)}
 .dsm-ar-tab[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;background:var(--dsm-ar-text)}
 .dsm-ar-tab:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:-2px}
-.dsm-ar-chip:focus-visible,.dsm-ar-btn:focus-visible,.dsm-ar-switch:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
+.dsm-ar-chip:focus-visible,.dsm-ar-btn:focus-visible,.dsm-ar-switch:focus-visible,.dsm-ar-seg-btn:focus-visible,.dsm-ar-picker-trigger:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
 .dsm-ar-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsm-ar-warn)}
 .dsm-ar-mark[data-tone=accent]{background:var(--dsm-ar-accent)}
 .dsm-ar-panel{min-width:0;padding:16px 20px 20px}
 .dsm-ar-section+.dsm-ar-section{margin-top:18px;border-top:1px solid var(--dsm-ar-line);padding-top:16px}
 .dsm-ar-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .dsm-ar-section-title{color:var(--dsm-ar-text);font-size:14px;font-weight:600;line-height:1.5}
-.dsm-ar-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dsm-ar-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .dsm-ar-row-text{flex:1;min-width:200px}
+.dsm-ar-setting-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--dsm-ar-line-soft)}
+.dsm-ar-setting-row:first-of-type{padding-top:8px}
+.dsm-ar-setting-row:last-child{border-bottom:0;padding-bottom:0}
+.dsm-ar-setting-row.is-toggle{cursor:pointer}
+.dsm-ar-setting-row.is-disabled{opacity:.55;cursor:not-allowed}
+.dsm-ar-setting-copy{display:flex;flex-direction:column;gap:2px;flex:1;min-width:200px}
+.dsm-ar-setting-title{color:var(--dsm-ar-text);font-size:13px;font-weight:500;line-height:1.45}
+.dsm-ar-setting-hint{color:var(--dsm-ar-faint);font-size:12px;line-height:1.55}
+.dsm-ar-setting-control{flex:none;display:flex;align-items:center}
+.dsm-ar-subrows{margin:10px 0 0;padding:2px 12px;border-radius:10px;border:1px solid var(--dsm-ar-line-soft);background:color-mix(in srgb,var(--dsm-ar-base) 55%,transparent);transition:opacity .15s ease}
+.dsm-ar-subrows[data-disabled=true]{opacity:.52}
+.dsm-ar-subrows .dsm-ar-setting-row{padding:10px 0}
+.dsm-ar-subrows .dsm-ar-setting-row:last-child{padding-bottom:10px}
 .dsm-ar-field{display:grid;gap:6px;margin-top:12px}
 .dsm-ar-label{color:var(--dsm-ar-text);font-size:13px;font-weight:500}
-.dsm-ar-select,.dsm-ar-input{width:100%;max-width:520px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);color:var(--dsm-ar-text);padding:7px 11px;min-height:34px;transition:border-color .15s}
-.dsm-ar-input-short{max-width:220px}
-.dsm-ar-select:hover:not(:disabled),.dsm-ar-input:hover:not(:disabled){border-color:var(--dsm-ar-line-strong)}
-.dsm-ar-select:focus,.dsm-ar-input:focus{outline:none;border-color:var(--dsm-ar-accent)}
-.dsm-ar-select:disabled,.dsm-ar-input:disabled{opacity:.55;cursor:not-allowed}
+.dsm-ar-input{width:100%;max-width:520px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);color:var(--dsm-ar-text);padding:7px 11px;min-height:36px;transition:border-color .15s,box-shadow .15s}
+.dsm-ar-input:hover:not(:disabled){border-color:var(--dsm-ar-line-strong)}
+.dsm-ar-input:focus{outline:none;border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
+.dsm-ar-input:disabled{opacity:.55;cursor:not-allowed}
+.dsm-ar-num-wrap{display:inline-flex;align-items:center;gap:4px;min-height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);transition:border-color .15s,box-shadow .15s}
+.dsm-ar-num-wrap:hover:not([data-disabled=true]){border-color:var(--dsm-ar-line-strong)}
+.dsm-ar-num-wrap:focus-within{border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
+.dsm-ar-num-wrap[data-disabled=true]{opacity:.55;cursor:not-allowed}
+.dsm-ar-num-input{width:84px;border:0;background:transparent;color:var(--dsm-ar-text);font:inherit;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;padding:5px 0;outline:none;appearance:textfield;-moz-appearance:textfield}
+.dsm-ar-num-input::-webkit-inner-spin-button,.dsm-ar-num-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.dsm-ar-num-input:disabled{cursor:not-allowed}
+.dsm-ar-num-unit{color:var(--dsm-ar-faint);font-size:12px;user-select:none}
 .dsm-ar-select-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dsm-ar-select-row .dsm-ar-select{flex:1;min-width:220px}
-.dsm-ar-switch{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:36px;height:20px;margin:0;border-radius:999px;background:var(--dsw-alias-border-l4,var(--dsm-ar-line-strong));cursor:pointer;transition:background .15s}
-.dsm-ar-switch::before{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0004;transition:transform .15s}
+.dsm-ar-select-row .dsm-ar-picker{flex:1;min-width:240px;max-width:520px}
+.dsm-ar-select-row .dsm-ar-btn-refresh{min-height:36px;padding:0 12px}
+/* 自定义模型下拉选择器：复刻 DSH 原生 ModelSelect 弹层材质与交互，彻底替代系统原生 <select>。 */
+.dsm-ar-picker{position:relative;min-width:0}
+.dsm-ar-picker-trigger{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:36px;padding:6px 10px 6px 12px;border:1px solid var(--dsm-ar-line);border-radius:8px;background:var(--dsm-ar-base);color:var(--dsm-ar-text);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+.dsm-ar-picker-trigger:hover:not(:disabled){border-color:var(--dsm-ar-line-strong);background:color-mix(in srgb,var(--dsm-ar-hover) 55%,var(--dsm-ar-base))}
+.dsm-ar-picker-trigger[aria-expanded=true]{border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 20%,transparent)}
+.dsm-ar-picker-trigger:disabled{opacity:.55;cursor:not-allowed}
+.dsm-ar-picker-value{display:flex;align-items:center;gap:7px;flex:1;min-width:0;overflow:hidden}
+.dsm-ar-picker-primary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--dsm-ar-text)}
+.dsm-ar-picker-tag{flex:none;display:inline-flex;align-items:center;padding:0 6px;border-radius:5px;background:var(--dsm-ar-hover);color:var(--dsm-ar-muted);font-size:11px;font-weight:500;line-height:18px;white-space:nowrap}
+.dsm-ar-picker-tag.is-warn{color:var(--dsm-ar-warn);background:color-mix(in srgb,var(--dsm-ar-warn) 14%,transparent)}
+.dsm-ar-picker-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsm-ar-faint);font-size:12px}
+.dsm-ar-picker-chevron{flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsm-ar-faint);transition:transform .18s var(--dsm-ar-ease),color .15s ease}
+.dsm-ar-picker-trigger:hover:not(:disabled) .dsm-ar-picker-chevron,.dsm-ar-picker-trigger[aria-expanded=true] .dsm-ar-picker-chevron{color:var(--dsm-ar-muted)}
+.dsm-ar-picker-trigger[aria-expanded=true] .dsm-ar-picker-chevron{transform:rotate(180deg)}
+.dsm-ar-picker-menu{position:fixed;z-index:1200;display:flex;flex-direction:column;padding:5px;border:1px solid var(--dsm-ar-line);border-radius:var(--dsw-radius-lg,12px);background:var(--dsm-ar-surface);box-shadow:var(--dsw-elevation-prominent,0 12px 32px rgb(0 0 0 / .44),0 2px 8px rgb(0 0 0 / .24));outline:none;--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2,#ffffff26);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2,#ffffff40);animation:dsm-ar-pop-down .15s var(--dsm-ar-ease) backwards}
+.dsm-ar-picker-menu[data-placement=top]{animation-name:dsm-ar-pop-up}
+.dsm-ar-picker-menu.is-inline{position:absolute;left:0;right:0;top:calc(100% + 6px);min-width:260px}
+.dsm-ar-picker-menu.is-inline[data-placement=top]{top:auto;bottom:calc(100% + 6px)}
+.dsm-ar-picker-search{display:flex;align-items:center;gap:6px;flex:none;height:32px;margin:1px 1px 4px;padding:0 6px 0 9px;border-radius:8px;border:1px solid var(--dsm-ar-line-soft);background:var(--dsm-ar-base);transition:border-color .15s ease}
+.dsm-ar-picker-search:focus-within{border-color:var(--dsm-ar-accent)}
+.dsm-ar-picker-search-icon{flex:none;display:inline-flex;color:var(--dsm-ar-faint)}
+.dsm-ar-picker-search input{flex:1;min-width:0;border:0;background:transparent;color:var(--dsm-ar-text);font:inherit;font-size:12.5px;line-height:20px;padding:0;outline:none}
+.dsm-ar-picker-search input::placeholder{color:var(--dsm-ar-faint)}
+.dsm-ar-picker-clear{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--dsm-ar-faint);cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.dsm-ar-picker-clear:hover{background:var(--dsm-ar-hover);color:var(--dsm-ar-text)}
+.dsm-ar-picker-list{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:1px;scrollbar-width:thin;scrollbar-color:var(--dsh-scrollbar-thumb) transparent}
+.dsm-ar-picker-list::-webkit-scrollbar{width:6px}
+.dsm-ar-picker-list::-webkit-scrollbar-track{background:transparent}
+.dsm-ar-picker-list::-webkit-scrollbar-thumb{border-radius:999px;background:var(--dsh-scrollbar-thumb)}
+.dsm-ar-picker-list::-webkit-scrollbar-thumb:hover{background:var(--dsh-scrollbar-thumb-hover)}
+.dsm-ar-picker-sep{height:1px;margin:4px 6px;background:var(--dsm-ar-line-soft)}
+.dsm-ar-picker-group-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px 4px;background:var(--dsm-ar-surface);color:var(--dsm-ar-faint);font-size:11px;font-weight:600;letter-spacing:.02em;line-height:16px}
+.dsm-ar-picker-group-count{font-weight:400;font-variant-numeric:tabular-nums;opacity:.8}
+.dsm-ar-picker-option{appearance:none;display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 9px;border:0;border-radius:8px;background:transparent;color:var(--dsm-ar-text);font:inherit;font-size:13px;line-height:18px;text-align:left;cursor:pointer;scroll-margin-top:30px;transition:background-color .1s ease}
+.dsm-ar-picker-option.is-active,.dsm-ar-picker-option:focus-visible{background:var(--dsm-ar-hover);outline:none}
+.dsm-ar-picker-option-copy{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.dsm-ar-picker-option-title{display:flex;align-items:center;gap:6px;min-width:0}
+.dsm-ar-picker-option-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--dsm-ar-text)}
+.dsm-ar-picker-option[aria-selected=true] .dsm-ar-picker-option-name{font-weight:500}
+.dsm-ar-picker-option-meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsm-ar-faint);font-size:11.5px;line-height:15px}
+.dsm-ar-picker-option-meta.is-mono{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:11px}
+.dsm-ar-picker-check{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsm-ar-accent)}
+.dsm-ar-picker-empty{padding:18px 10px;text-align:center;color:var(--dsm-ar-faint);font-size:12px}
+/* 分段 pill 选择器：与本仓库 Magpie 插件保持一致的胶囊轨道 + 锚点滑动高亮。 */
+.dsm-ar-segmented{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:9px;background:var(--dsm-ar-fill);border:1px solid var(--dsm-ar-line-soft)}
+.dsm-ar-seg-btn{appearance:none;position:relative;border:0;border-radius:6px;padding:4px 11px;background:transparent;color:var(--dsm-ar-muted);font:inherit;font-size:12.5px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:color .15s ease,background-color .15s ease}
+.dsm-ar-seg-btn:hover:not(:disabled){color:var(--dsm-ar-text)}
+.dsm-ar-seg-btn:disabled{opacity:.5;cursor:not-allowed}
+.dsm-ar-seg-btn.is-active{background:var(--dsm-ar-raised);color:var(--dsm-ar-text);box-shadow:0 1px 2px rgb(0 0 0 / .22)}
+.dsm-ar-switch{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:36px;height:20px;margin:0;border-radius:999px;background:var(--dsw-alias-border-l4,var(--dsm-ar-line-strong));cursor:pointer;transition:background .18s ease}
+.dsm-ar-switch::before{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0004;transition:transform .26s var(--dsm-ar-spring),width .15s ease}
 .dsm-ar-switch:checked{background:var(--dsm-ar-accent)}
 .dsm-ar-switch:checked::before{transform:translateX(16px)}
+.dsm-ar-switch:active:not(:disabled)::before{width:20px}
+.dsm-ar-switch:checked:active:not(:disabled)::before{transform:translateX(12px)}
 .dsm-ar-switch:disabled{opacity:.45;cursor:not-allowed}
 .dsm-ar-check{display:flex;align-items:center;gap:8px;color:var(--dsm-ar-text);font-size:13px;cursor:pointer}
-.dsm-ar-check input{margin:0;accent-color:var(--dsm-ar-accent)}
-.dsm-ar-check input:disabled{opacity:.5;cursor:not-allowed}
 .dsm-ar-hint{margin:6px 0 0;color:var(--dsm-ar-faint);font-size:12px;line-height:1.6}
 .dsm-ar-line{margin:6px 0 0;color:var(--dsm-ar-faint);font-size:12px;line-height:1.6;word-break:break-all}
 .dsm-ar-line strong{color:var(--dsm-ar-muted);font-weight:500}
@@ -123,8 +203,9 @@ window.__ModuleLoader__.load({
 .dsm-ar-badge-warn{color:var(--dsm-ar-warn);border-color:currentColor}
 .dsm-ar-badge-error{color:var(--dsm-ar-error);border-color:currentColor}
 .dsm-ar-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
-.dsm-ar-btn{appearance:none;font:inherit;cursor:pointer;border:1px solid var(--dsm-ar-line);border-radius:8px;padding:5px 14px;font-size:13px;line-height:1.5;background:transparent;color:var(--dsm-ar-muted);white-space:nowrap;transition:background-color .15s,border-color .15s,color .15s}
+.dsm-ar-btn{appearance:none;font:inherit;cursor:pointer;border:1px solid var(--dsm-ar-line);border-radius:8px;padding:5px 14px;font-size:13px;line-height:1.5;background:transparent;color:var(--dsm-ar-muted);white-space:nowrap;transition:background-color .15s,border-color .15s,color .15s,transform .12s}
 .dsm-ar-btn:hover:not(:disabled){border-color:var(--dsm-ar-line-strong);color:var(--dsm-ar-text);background:var(--dsm-ar-hover)}
+.dsm-ar-btn:active:not(:disabled){transform:scale(.98)}
 .dsm-ar-btn:disabled{cursor:not-allowed;opacity:.55}
 .dsm-ar-btn-small{padding:3px 10px;font-size:12px}
 .dsm-ar-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill,#e6e6e6);color:var(--dsw-alias-label-primary-foreground,#202126)}
@@ -146,16 +227,21 @@ window.__ModuleLoader__.load({
 .dsm-ar-status[data-tone=error]::before{background:var(--dsm-ar-error)}
 .dsm-ar-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .dsm-ar-install-spec{width:100%;margin-top:8px;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace)}
-@media(max-width:640px){.dsm-ar-head,.dsm-ar-panel,.dsm-ar-foot{padding-left:14px;padding-right:14px}}
+@media(max-width:640px){.dsm-ar-head,.dsm-ar-panel,.dsm-ar-foot{padding-left:14px;padding-right:14px}.dsm-ar-setting-row{flex-wrap:wrap}}
 @keyframes dsm-ar-rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes dsm-ar-pop-down{from{opacity:0;transform:translateY(-4px) scale(.985)}}
+@keyframes dsm-ar-pop-up{from{opacity:0;transform:translateY(4px) scale(.985)}}
 .dsm-ar-panel>*{animation:dsm-ar-rise .28s var(--dsm-ar-ease) backwards}
 @supports (anchor-name:--a) and (anchor-scope:--a){
 .dsm-ar-tabs{position:relative;anchor-scope:--dsm-ar-tab}
 .dsm-ar-tabs::before{content:"";position:absolute;position-anchor:--dsm-ar-tab;left:calc(anchor(left) + 10px);right:calc(anchor(right) + 10px);bottom:anchor(bottom);height:2px;border-radius:2px;background:var(--dsm-ar-text);transition:left .28s var(--dsm-ar-ease),right .28s var(--dsm-ar-ease)}
 .dsm-ar-tab[aria-selected=true]{anchor-name:--dsm-ar-tab}
 .dsm-ar-tab[aria-selected=true]::after{content:none}
+.dsm-ar-segmented{position:relative;anchor-scope:--dsm-ar-seg}
+.dsm-ar-segmented::before{content:"";position:absolute;position-anchor:--dsm-ar-seg;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);border-radius:6px;background:var(--dsm-ar-raised);box-shadow:0 1px 2px rgb(0 0 0 / .22);pointer-events:none;transition:inset .25s var(--dsm-ar-ease)}
+.dsm-ar-seg-btn.is-active{anchor-name:--dsm-ar-seg;background:transparent;box-shadow:none}
 }
-@media (prefers-reduced-motion:reduce){.dsm-ar-card,.dsm-ar-card *,.dsm-ar-card *::before,.dsm-ar-card *::after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.dsm-ar-card,.dsm-ar-card *,.dsm-ar-card *::before,.dsm-ar-card *::after,.dsm-ar-picker-menu,.dsm-ar-picker-menu *{animation:none!important;transition:none!important}}
 `;
 
     // 所有字典值必须是字符串（DSH 的 t(key, params) 仅支持 `{name}` 占位符插值）。
@@ -180,12 +266,20 @@ window.__ModuleLoader__.load({
       modelSectionTitle: '自动审查模型',
       modelLabel: '审查模型',
       followMain: '跟随当前会话主模型（默认）',
+      followMainShort: '跟随当前会话主模型',
+      followMainCaption: '当前主模型：{model}',
       followMainWithDefault: '跟随当前会话主模型（默认；当前主模型：{model}）',
+      badgeDefault: '默认',
+      badgeUnlisted: '不在当前列表',
+      modelSearchPlaceholder: '搜索模型名称、ID 或提供商…',
+      modelSearchClear: '清除搜索',
+      modelSearchEmpty: '未找到匹配的模型',
       providerAccount: 'DeepSeek 账号',
       unlistedModel: '{provider} / {model}（不在当前模型列表）',
       modelHint: '默认跟随当前会话正在使用的主模型；指定后仅影响自动审查请求，不影响主对话与子代理。不内置也不下载本地小模型。',
       effortLabel: '思考强度（可选）',
       effortDefault: '跟随目标模型默认',
+      effortDefaultShort: '模型默认',
       effortHint: '对支持思考强度的审查模型，可调低思考档位以加快审查速度、节省费用。',
       refreshModels: '刷新列表',
       refreshingModels: '刷新中…',
@@ -212,18 +306,25 @@ window.__ModuleLoader__.load({
       scopeSectionTitle: '审查范围',
       scopeLabel: '需要送往审查模型的工具调用',
       scopeAll: '所有工具调用（DSH 原生默认）',
+      scopeAllShort: '所有工具调用',
       scopeSensitive: '仅敏感操作（跳过项目内普通读写）',
+      scopeSensitiveShort: '仅敏感操作',
       scopeHint: '「仅敏感操作」会直接放行项目内普通文件读取与非配置文件写入，仅审查命令执行（pwsh/bash 等）、项目外路径读写、项目内配置文件（.env / package.json 等）以及下方勾选的联网与 MCP 调用。',
       reviewInternet: '审查联网访问（web_search / web_fetch / research）',
+      reviewInternetHint: '在「仅敏感操作」模式下，控制联网搜索与网页抓取工具是否送审。',
       reviewMcp: '审查 MCP 工具调用与资源读取（mcp__*）',
+      reviewMcpHint: '在「仅敏感操作」模式下，控制外部 MCP 工具与资源读取是否送审。',
       reasonSectionTitle: '拒绝原因与拦截交互',
       chineseReason: '要求拒绝原因使用简体中文说明',
       chineseReasonHint: '在自动审查策略后追加简短中文要求：每次拒绝都须说明本次操作会做什么以及为何拒绝。',
       onBlockLabel: '审查拒绝或失败时的处理',
       onBlockAsk: '弹出选择卡片：维持拒绝（推荐）或放行一次（默认）',
+      onBlockAskShort: '弹出选择卡片',
       onBlockDeny: '沿用 DSH 原有行为',
+      onBlockDenyShort: '沿用 DSH 原有',
       onBlockHint: '审查模型拒绝、报错或超时时，在卡片里展示工具名、完整命令、参数与原因由你决定；跳过、取消或无交互通道时一律维持拒绝。',
-      timeoutLabel: '审查超时保护（毫秒）',
+      timeoutLabel: '审查超时保护',
+      timeoutUnit: 'ms',
       timeoutHint: '审查模型超过此时长仍未返回结果时自动中止并记为超时；设为 0 表示不限时。默认 60000（60 秒）。',
       statusClean: '设置与已保存内容一致（保存后即时生效，无需重启 DSH）',
       statusDirty: '有未保存的更改',
@@ -296,12 +397,20 @@ window.__ModuleLoader__.load({
       modelSectionTitle: 'Auto review model',
       modelLabel: 'Reviewer model',
       followMain: 'Follow current session main model (default)',
+      followMainShort: 'Follow session main model',
+      followMainCaption: 'Current main: {model}',
       followMainWithDefault: 'Follow session main model (default; current: {model})',
+      badgeDefault: 'Default',
+      badgeUnlisted: 'Not in catalog',
+      modelSearchPlaceholder: 'Search models, IDs, or providers…',
+      modelSearchClear: 'Clear search',
+      modelSearchEmpty: 'No matching models',
       providerAccount: 'DeepSeek account',
       unlistedModel: '{provider} / {model} (not in current catalog)',
       modelHint: 'Follows the active main model by default. Selecting a model only affects Auto review requests; no local model is bundled or downloaded.',
       effortLabel: 'Reasoning effort (optional)',
       effortDefault: 'Model default',
+      effortDefaultShort: 'Default',
       effortHint: 'Lower the reasoning effort on reasoning-capable models for faster, cheaper reviews.',
       refreshModels: 'Refresh list',
       refreshingModels: 'Refreshing…',
@@ -328,18 +437,25 @@ window.__ModuleLoader__.load({
       scopeSectionTitle: 'Review scope',
       scopeLabel: 'Which tool calls are sent to the reviewer',
       scopeAll: 'All tool calls (DSH default)',
+      scopeAllShort: 'All tool calls',
       scopeSensitive: 'Sensitive operations only (skip ordinary in-project reads/writes)',
+      scopeSensitiveShort: 'Sensitive only',
       scopeHint: '"Sensitive operations only" skips ordinary in-project reads and non-config writes, while reviewing shells, external paths, in-project config files, and optional Internet/MCP calls.',
       reviewInternet: 'Review Internet access (web_search / web_fetch / research)',
+      reviewInternetHint: 'Applies in Sensitive-only mode: controls whether web search and fetch calls are reviewed.',
       reviewMcp: 'Review MCP tool calls and resource reads (mcp__*)',
+      reviewMcpHint: 'Applies in Sensitive-only mode: controls whether external MCP tools and resources are reviewed.',
       reasonSectionTitle: 'Denial reason & blocking',
       chineseReason: 'Require Simplified Chinese denial reasons',
       chineseReasonHint: 'Appends a concise Chinese instruction to the review policy so every denial explains what the call does and why it was blocked.',
       onBlockLabel: 'When review denies or fails',
       onBlockAsk: 'Ask me: keep denied (recommended) or allow once (default)',
+      onBlockAskShort: 'Ask in card',
       onBlockDeny: 'Keep original DSH behaviour',
+      onBlockDenyShort: 'DSH default',
       onBlockHint: 'Shows tool, full command, arguments, and reason so you can decide. Skipping, cancelling, or non-interactive runs always keep the denial.',
-      timeoutLabel: 'Review timeout (ms)',
+      timeoutLabel: 'Review timeout',
+      timeoutUnit: 'ms',
       timeoutHint: 'Aborts the review call if no result arrives within this limit. Set to 0 to disable. Default: 60000 (60s).',
       statusClean: 'Settings match saved values (changes apply immediately)',
       statusDirty: 'Unsaved changes',
@@ -489,6 +605,90 @@ window.__ModuleLoader__.load({
 
     function sameDraft(left, right) {
       return JSON.stringify(normalizeDraft(left)) === JSON.stringify(normalizeDraft(right));
+    }
+
+    function normalizeModelGroups(groups, accountProviderName) {
+      if (!Array.isArray(groups)) return [];
+      const result = [];
+      for (const group of groups) {
+        const id = String(group?.id ?? '').trim();
+        if (!id) continue;
+        const name = id === 'deepseek-account'
+          ? (accountProviderName || group.name || id)
+          : String(group?.name || id);
+        const models = Array.isArray(group?.models)
+          ? group.models
+            .filter((item) => item && typeof item.id === 'string' && item.id.trim() !== '')
+            .map((item) => ({ ...item, id: item.id.trim(), name: String(item.name || item.id).trim() }))
+          : [];
+        result.push({ id, name, models });
+      }
+      return result;
+    }
+
+    function isSubsequence(needle, haystack) {
+      if (!needle) return true;
+      let cursor = 0;
+      for (let i = 0; i < haystack.length && cursor < needle.length; i += 1) {
+        if (haystack[i] === needle[cursor]) cursor += 1;
+      }
+      return cursor === needle.length;
+    }
+
+    function matchesSearchTokens(query, fields) {
+      const normalized = String(query ?? '').trim().toLowerCase();
+      if (!normalized) return true;
+      const lowered = fields.filter(Boolean).map((item) => String(item).toLowerCase());
+      const joined = lowered.join(' ');
+      const tokens = normalized.split(/\s+/).filter(Boolean);
+      if (tokens.every((token) => joined.includes(token))) return true;
+      return tokens.length === 1 && lowered.some((field) => isSubsequence(tokens[0], field));
+    }
+
+    function filterModelGroups(groups, query) {
+      const normalized = String(query ?? '').trim();
+      const filtered = [];
+      for (const group of groups ?? []) {
+        const models = (group.models ?? []).filter((item) =>
+          !normalized || matchesSearchTokens(normalized, [group.name, group.id, item.name, item.id]));
+        if (models.length > 0) filtered.push({ ...group, models });
+      }
+      return filtered;
+    }
+
+    function buildPickerItems({ groups, query, followKeywords, unlisted }) {
+      const items = [];
+      const normalizedQuery = String(query ?? '').trim();
+      const showFollow = !normalizedQuery || matchesSearchTokens(normalizedQuery, followKeywords ?? []);
+      if (showFollow) {
+        items.push({ kind: 'follow', key: '__follow__', value: '' });
+      }
+      const filteredGroups = filterModelGroups(groups, normalizedQuery);
+      for (const group of filteredGroups) {
+        for (const model of group.models) {
+          const value = routeKeyOf(group.id, model.id);
+          items.push({
+            kind: 'model',
+            key: value,
+            value,
+            groupId: group.id,
+            groupName: group.name,
+            model,
+          });
+        }
+      }
+      const showUnlisted = Boolean(unlisted)
+        && (!normalizedQuery || matchesSearchTokens(normalizedQuery, [unlisted.provider, unlisted.model]));
+      if (showUnlisted) {
+        items.push({
+          kind: 'unlisted',
+          key: '__unlisted__',
+          value: routeKeyOf(unlisted.provider, unlisted.model),
+          provider: unlisted.provider,
+          modelId: unlisted.model,
+        });
+      }
+      return { showFollow, filteredGroups, showUnlisted, items };
     }
 
     // ---------- 模型目录（优先 remote.models.catalog，兼容旧宿主 remote.session.modelCatalog） ----------
@@ -952,6 +1152,407 @@ window.__ModuleLoader__.load({
       return map[outcome] ? t(map[outcome]) : String(outcome ?? '');
     }
 
+    // ---------- 图标与自定义控件（替代丑陋的原生 <select>） ----------
+
+    function ChevronIcon() {
+      return h('svg', {
+        width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+      },
+      h('path', {
+        d: 'M4.25 6.25L8 10l3.75-3.75',
+        stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+      }));
+    }
+
+    function CheckIcon() {
+      return h('svg', {
+        width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+      },
+      h('path', {
+        d: 'M3.5 8.5L6.5 11.5L12.5 4.75',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+      }));
+    }
+
+    function SearchIcon() {
+      return h('svg', {
+        width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+      },
+      h('circle', { cx: 7, cy: 7, r: 4.5, stroke: 'currentColor', strokeWidth: 1.5 }),
+      h('path', { d: 'M10.5 10.5L13.5 13.5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }));
+    }
+
+    function ClearIcon() {
+      return h('svg', {
+        width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+      },
+      h('path', { d: 'M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }));
+    }
+
+    function SegmentedChoice({ id, label, value, options, disabled, onChange }) {
+      return h('div', {
+        id,
+        className: 'dsm-ar-segmented',
+        role: 'radiogroup',
+        'aria-label': label,
+      },
+      ...options.map((option) => {
+        const active = value === option.value;
+        return h('button', {
+          key: option.value,
+          type: 'button',
+          role: 'radio',
+          'aria-checked': active,
+          className: `dsm-ar-seg-btn${active ? ' is-active' : ''}`,
+          disabled,
+          onClick: () => {
+            if (!active && !disabled) onChange(option.value);
+          },
+        }, option.label);
+      }));
+    }
+
+    function ModelPicker({
+      id, label, groups, selectedRouteKey, selectedModelMeta, selectedGroupName,
+      defaultModelLabel, unlisted, disabled, visible, onSelect, t,
+    }) {
+      const [open, setOpen] = useState(false);
+      const [query, setQuery] = useState('');
+      const [activeIndex, setActiveIndex] = useState(0);
+      const [placement, setPlacement] = useState('bottom');
+      const [portalStyle, setPortalStyle] = useState(null);
+
+      const rootRef = useRef(null);
+      const triggerRef = useRef(null);
+      const menuRef = useRef(null);
+      const searchRef = useRef(null);
+      const optionRefs = useRef([]);
+
+      const usePortal = typeof ReactDOM?.createPortal === 'function'
+        && typeof document !== 'undefined'
+        && Boolean(document.body);
+
+      const totalModels = useMemo(
+        () => groups.reduce((sum, group) => sum + (group.models?.length ?? 0), 0),
+        [groups],
+      );
+      const showSearch = totalModels > 4;
+
+      const followKeywords = useMemo(
+        () => [t('followMain'), t('followMainShort'), t('badgeDefault'), 'follow', 'default', defaultModelLabel],
+        [t, defaultModelLabel],
+      );
+
+      const {
+        showFollow, filteredGroups, showUnlisted, items,
+      } = useMemo(
+        () => buildPickerItems({
+          groups,
+          query: showSearch ? query : '',
+          followKeywords,
+          unlisted,
+        }),
+        [groups, showSearch, query, followKeywords, unlisted],
+      );
+
+      const safeActiveIndex = items.length > 0
+        ? Math.max(0, Math.min(activeIndex, items.length - 1))
+        : -1;
+
+      const close = useCallback((restoreFocus = false) => {
+        setOpen(false);
+        setQuery('');
+        if (restoreFocus) {
+          queueMicrotask(() => { triggerRef.current?.focus(); });
+        }
+      }, []);
+
+      const choose = useCallback((routeValue) => {
+        onSelect(routeValue);
+        close(true);
+      }, [onSelect, close]);
+
+      // 计算弹层视口位置：空间不足时自动向上翻转，并通过 body Portal 避免被卡片或滚动画布裁切。
+      const updatePosition = useCallback((event) => {
+        if (event?.target && menuRef.current?.contains(event.target)) return;
+        const trigger = triggerRef.current;
+        if (!trigger || typeof window === 'undefined') return;
+        const rect = trigger.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) {
+          setOpen(false);
+          return;
+        }
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const spaceAbove = rect.top - 12;
+        const nextPlacement = spaceBelow < 250 && spaceAbove > spaceBelow ? 'top' : 'bottom';
+        const available = nextPlacement === 'top' ? spaceAbove : spaceBelow;
+        const maxHeight = Math.max(180, Math.min(360, available - 8));
+        setPlacement(nextPlacement);
+        if (usePortal) {
+          const width = Math.min(Math.max(rect.width, 300), window.innerWidth - 24);
+          const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+          setPortalStyle(nextPlacement === 'bottom'
+            ? { position: 'fixed', top: `${Math.round(rect.bottom + 6)}px`, left: `${Math.round(left)}px`, width: `${Math.round(width)}px`, maxHeight: `${Math.round(maxHeight)}px` }
+            : { position: 'fixed', bottom: `${Math.round(window.innerHeight - rect.top + 6)}px`, left: `${Math.round(left)}px`, width: `${Math.round(width)}px`, maxHeight: `${Math.round(maxHeight)}px` });
+        } else {
+          setPortalStyle({ maxHeight: `${Math.round(maxHeight)}px` });
+        }
+      }, [usePortal]);
+
+      const openMenu = useCallback(() => {
+        if (disabled) return;
+        setQuery('');
+        const initial = buildPickerItems({ groups, query: '', followKeywords, unlisted }).items;
+        const selectedIdx = initial.findIndex((item) => item.value === selectedRouteKey);
+        setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0);
+        updatePosition();
+        setOpen(true);
+      }, [disabled, groups, followKeywords, unlisted, selectedRouteKey, updatePosition]);
+
+      useEffect(() => {
+        if (open && (disabled || !visible)) setOpen(false);
+      }, [open, disabled, visible]);
+
+      useLayoutEffect(() => {
+        if (!open) return undefined;
+        updatePosition();
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
+        return () => {
+          window.removeEventListener('resize', updatePosition);
+          window.removeEventListener('scroll', updatePosition, true);
+        };
+      }, [open, updatePosition]);
+
+      useEffect(() => {
+        if (!open) return undefined;
+        const handleOutside = (event) => {
+          const target = event.target;
+          if (rootRef.current?.contains(target)) return;
+          if (menuRef.current?.contains(target)) return;
+          close(false);
+        };
+        document.addEventListener('pointerdown', handleOutside);
+        document.addEventListener('mousedown', handleOutside);
+        return () => {
+          document.removeEventListener('pointerdown', handleOutside);
+          document.removeEventListener('mousedown', handleOutside);
+        };
+      }, [open, close]);
+
+      useEffect(() => {
+        if (!open) return;
+        if (showSearch) searchRef.current?.focus();
+        else menuRef.current?.focus();
+      }, [open, showSearch]);
+
+      useLayoutEffect(() => {
+        if (!open || safeActiveIndex < 0) return;
+        optionRefs.current[safeActiveIndex]?.scrollIntoView?.({ block: 'nearest' });
+      }, [open, safeActiveIndex, query]);
+
+      const onMenuKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          close(true);
+          return;
+        }
+        if (event.key === 'Tab') {
+          close(false);
+          return;
+        }
+        if (items.length === 0) return;
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setActiveIndex((prev) => (prev + 1) % items.length);
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+        } else if (event.key === 'Home') {
+          event.preventDefault();
+          setActiveIndex(0);
+        } else if (event.key === 'End') {
+          event.preventDefault();
+          setActiveIndex(items.length - 1);
+        } else if (event.key === 'Enter') {
+          event.preventDefault();
+          const target = items[safeActiveIndex];
+          if (target) choose(target.value);
+        }
+      };
+
+      const onTriggerKeyDown = (event) => {
+        if (disabled) return;
+        if (open && event.key === 'Escape') {
+          event.preventDefault();
+          close(false);
+          return;
+        }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          if (open) close(false);
+          else openMenu();
+        }
+      };
+
+      // 触发按钮当前展示文案
+      let triggerContent;
+      if (!selectedRouteKey) {
+        triggerContent = h('span', { className: 'dsm-ar-picker-value' },
+          h('span', { className: 'dsm-ar-picker-primary' }, t('followMainShort')),
+          h('span', { className: 'dsm-ar-picker-tag' }, t('badgeDefault')),
+          defaultModelLabel ? h('span', { className: 'dsm-ar-picker-sub' }, defaultModelLabel) : null);
+      } else if (unlisted) {
+        triggerContent = h('span', { className: 'dsm-ar-picker-value' },
+          h('span', { className: 'dsm-ar-picker-primary' }, `${unlisted.provider} / ${unlisted.model}`),
+          h('span', { className: 'dsm-ar-picker-tag is-warn' }, t('badgeUnlisted')));
+      } else {
+        triggerContent = h('span', { className: 'dsm-ar-picker-value' },
+          h('span', { className: 'dsm-ar-picker-primary' }, selectedModelMeta?.name || selectedModelMeta?.id || selectedRouteKey),
+          selectedGroupName ? h('span', { className: 'dsm-ar-picker-tag' }, selectedGroupName) : null);
+      }
+
+      // 构建下拉菜单行并同步扁平索引以支持键盘上下选择
+      const menuId = `${id}-listbox`;
+      optionRefs.current = [];
+      let cursor = 0;
+      const listChildren = [];
+
+      const renderOptionRow = ({ key, value, title, badge, badgeTone, meta, monoMeta }) => {
+        const index = cursor++;
+        const selected = selectedRouteKey === value;
+        const active = safeActiveIndex === index;
+        return h('button', {
+          key,
+          type: 'button',
+          role: 'option',
+          'aria-selected': selected,
+          className: `dsm-ar-picker-option${active ? ' is-active' : ''}`,
+          ref: (node) => { optionRefs.current[index] = node; },
+          onMouseEnter: () => setActiveIndex(index),
+          onClick: () => choose(value),
+        },
+        h('span', { className: 'dsm-ar-picker-option-copy' },
+          h('span', { className: 'dsm-ar-picker-option-title' },
+            h('span', { className: 'dsm-ar-picker-option-name' }, title),
+            badge ? h('span', { className: `dsm-ar-picker-tag${badgeTone === 'warn' ? ' is-warn' : ''}` }, badge) : null),
+          meta ? h('span', { className: `dsm-ar-picker-option-meta${monoMeta ? ' is-mono' : ''}` }, meta) : null),
+        h('span', { className: 'dsm-ar-picker-check', 'aria-hidden': true }, selected ? h(CheckIcon) : null));
+      };
+
+      if (showFollow) {
+        listChildren.push(renderOptionRow({
+          key: '__follow__',
+          value: '',
+          title: t('followMainShort'),
+          badge: t('badgeDefault'),
+          meta: defaultModelLabel ? t('followMainCaption', { model: defaultModelLabel }) : undefined,
+        }));
+      }
+
+      if (showFollow && (filteredGroups.length > 0 || showUnlisted)) {
+        listChildren.push(h('div', { key: '__sep__', className: 'dsm-ar-picker-sep', role: 'separator' }));
+      }
+
+      for (const group of filteredGroups) {
+        listChildren.push(
+          h('div', { key: `g:${group.id}`, className: 'dsm-ar-picker-group-head', role: 'presentation' },
+            h('span', null, group.name),
+            h('span', { className: 'dsm-ar-picker-group-count' }, String(group.models.length))),
+        );
+        for (const item of group.models) {
+          const routeValue = routeKeyOf(group.id, item.id);
+          const showRawId = Boolean(item.name) && item.name !== item.id;
+          listChildren.push(renderOptionRow({
+            key: routeValue,
+            value: routeValue,
+            title: item.name || item.id,
+            meta: showRawId ? item.id : undefined,
+            monoMeta: true,
+          }));
+        }
+      }
+
+      if (showUnlisted && unlisted) {
+        if (filteredGroups.length > 0) {
+          listChildren.push(h('div', { key: '__sep_unlisted__', className: 'dsm-ar-picker-sep', role: 'separator' }));
+        }
+        listChildren.push(renderOptionRow({
+          key: '__unlisted__',
+          value: routeKeyOf(unlisted.provider, unlisted.model),
+          title: `${unlisted.provider} / ${unlisted.model}`,
+          badge: t('badgeUnlisted'),
+          badgeTone: 'warn',
+        }));
+      }
+
+      if (listChildren.length === 0) {
+        listChildren.push(h('div', { key: '__empty__', className: 'dsm-ar-picker-empty' }, t('modelSearchEmpty')));
+      }
+
+      const menuNode = open
+        ? h('div', {
+          ref: menuRef,
+          className: `dsm-ar-picker-menu${usePortal ? '' : ' is-inline'}`,
+          'data-placement': placement,
+          style: portalStyle ?? undefined,
+          tabIndex: -1,
+          onKeyDown: onMenuKeyDown,
+        },
+        showSearch
+          ? h('div', { className: 'dsm-ar-picker-search' },
+            h('span', { className: 'dsm-ar-picker-search-icon' }, h(SearchIcon)),
+            h('input', {
+              ref: searchRef,
+              type: 'text',
+              value: query,
+              placeholder: t('modelSearchPlaceholder'),
+              'aria-label': t('modelSearchPlaceholder'),
+              onChange: (event) => {
+                setQuery(event.target.value);
+                setActiveIndex(0);
+              },
+            }),
+            query
+              ? h('button', {
+                type: 'button',
+                className: 'dsm-ar-picker-clear',
+                'aria-label': t('modelSearchClear'),
+                onClick: () => {
+                  setQuery('');
+                  setActiveIndex(0);
+                  searchRef.current?.focus();
+                },
+              }, h(ClearIcon))
+              : null)
+          : null,
+        h('div', {
+          id: menuId,
+          className: 'dsm-ar-picker-list',
+          role: 'listbox',
+          'aria-label': label,
+        }, ...listChildren))
+        : null;
+
+      return h('div', { className: 'dsm-ar-picker', ref: rootRef },
+        h('button', {
+          id,
+          ref: triggerRef,
+          type: 'button',
+          role: 'combobox',
+          'aria-haspopup': 'listbox',
+          'aria-expanded': open,
+          'aria-controls': open ? menuId : undefined,
+          className: 'dsm-ar-picker-trigger',
+          disabled,
+          onClick: () => (open ? close(false) : openMenu()),
+          onKeyDown: onTriggerKeyDown,
+        },
+        triggerContent,
+        h('span', { className: 'dsm-ar-picker-chevron' }, h(ChevronIcon))),
+        menuNode ? (usePortal ? ReactDOM.createPortal(menuNode, document.body) : menuNode) : null);
+    }
+
     function AutoReviewCard({ t, api, view }) {
       const formSnapshot = useSyncExternalStore(
         (listener) => api.form.subscribe(listener),
@@ -1036,23 +1637,29 @@ window.__ModuleLoader__.load({
         setSaveNotice(null);
       };
 
+      const normalizedGroups = normalizeModelGroups(catalog.groups, t('providerAccount'));
       const selectedRouteKey = routeKeyOf(draft.provider, draft.model);
       let selectedModelMeta;
+      let selectedGroupName = '';
       const routeSet = new Set();
-      for (const group of catalog.groups) {
-        for (const item of group.models ?? []) {
+      for (const group of normalizedGroups) {
+        for (const item of group.models) {
           const key = routeKeyOf(group.id, item.id);
           routeSet.add(key);
-          if (key === selectedRouteKey) selectedModelMeta = item;
+          if (key === selectedRouteKey) {
+            selectedModelMeta = item;
+            selectedGroupName = group.name;
+          }
         }
       }
-      const unlisted = selectedRouteKey !== '' && !routeSet.has(selectedRouteKey);
+      const unlisted = selectedRouteKey !== '' && !routeSet.has(selectedRouteKey)
+        ? { provider: draft.provider, model: draft.model }
+        : null;
       const efforts = Array.isArray(selectedModelMeta?.reasoning?.efforts)
         ? selectedModelMeta.reasoning.efforts
         : [];
 
-      const onModelChange = (event) => {
-        const value = event.target.value;
+      const onModelSelect = (value) => {
         setTestResult(null);
         if (!value) {
           edit({ provider: '', model: '', reasoningEffort: '' });
@@ -1060,9 +1667,9 @@ window.__ModuleLoader__.load({
         }
         const { provider, model } = parseRouteKey(value);
         let nextModel;
-        for (const group of catalog.groups) {
+        for (const group of normalizedGroups) {
           if (group.id !== provider) continue;
-          nextModel = (group.models ?? []).find((item) => item.id === model);
+          nextModel = group.models.find((item) => item.id === model);
         }
         const supportedEfforts = nextModel?.reasoning?.efforts ?? [];
         const keepEffort = supportedEfforts.some((item) => item.id === draft.reasoningEffort)
@@ -1149,23 +1756,18 @@ window.__ModuleLoader__.load({
         ? `${defaultModel.provider} / ${defaultModel.model}`
         : '';
 
-      const modelOptions = [
-        h('option', { key: '__follow__', value: '' },
-          defaultModelLabel ? t('followMainWithDefault', { model: defaultModelLabel }) : t('followMain')),
+      const effortOptions = [
+        { value: '', label: t('effortDefaultShort') },
+        ...efforts.map((effort) => ({ value: effort.id, label: effort.name || effort.id })),
       ];
-      for (const group of catalog.groups) {
-        const groupName = group.id === 'deepseek-account' ? t('providerAccount') : (group.name || group.id);
-        modelOptions.push(
-          h('optgroup', { key: group.id, label: groupName },
-            ...(group.models ?? []).map((item) =>
-              h('option', { key: routeKeyOf(group.id, item.id), value: routeKeyOf(group.id, item.id) },
-                `${item.name || item.id} · ${groupName}`))),
-        );
-      }
-      if (unlisted) {
-        modelOptions.push(h('option', { key: '__unlisted__', value: selectedRouteKey },
-          t('unlistedModel', { provider: draft.provider, model: draft.model })));
-      }
+      const scopeOptions = [
+        { value: 'all', label: t('scopeAllShort') },
+        { value: 'sensitive', label: t('scopeSensitiveShort') },
+      ];
+      const onBlockOptions = [
+        { value: 'ask', label: t('onBlockAskShort') },
+        { value: 'deny', label: t('onBlockDenyShort') },
+      ];
 
       const updateReady = update.version?.phase === 'ready'
         && update.version.updateAvailable
@@ -1205,28 +1807,41 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsm-ar-field' },
           h('label', { className: 'dsm-ar-label', htmlFor: 'dsm-ar-model' }, t('modelLabel')),
           h('div', { className: 'dsm-ar-select-row' },
-            h('select', {
-              id: 'dsm-ar-model', className: 'dsm-ar-select', value: selectedRouteKey,
-              disabled, onChange: onModelChange,
-            }, ...modelOptions),
+            h(ModelPicker, {
+              id: 'dsm-ar-model',
+              label: t('modelLabel'),
+              groups: normalizedGroups,
+              selectedRouteKey,
+              selectedModelMeta,
+              selectedGroupName,
+              defaultModelLabel,
+              unlisted,
+              disabled,
+              visible: tab === 'model',
+              onSelect: onModelSelect,
+              t,
+            }),
             h('button', {
-              type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small',
+              type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-refresh',
               disabled: catalog.status === 'loading' || saving,
               onClick: () => { void api.catalog.load(); },
             }, catalog.status === 'loading' ? t('refreshingModels') : t('refreshModels'))),
           h('p', { className: 'dsm-ar-hint' }, t('modelHint'))),
 
         selectedRouteKey && efforts.length > 0
-          ? h('div', { className: 'dsm-ar-field' },
-            h('label', { className: 'dsm-ar-label', htmlFor: 'dsm-ar-effort' }, t('effortLabel')),
-            h('select', {
-              id: 'dsm-ar-effort', className: 'dsm-ar-select dsm-ar-input-short',
-              value: draft.reasoningEffort, disabled,
-              onChange: (event) => { setTestResult(null); edit({ reasoningEffort: event.target.value }); },
-            },
-            h('option', { key: '__default__', value: '' }, t('effortDefault')),
-            ...efforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name || effort.id))),
-            h('p', { className: 'dsm-ar-hint' }, t('effortHint')))
+          ? h('div', { className: 'dsm-ar-setting-row', style: { marginTop: '8px', borderTop: '1px solid var(--dsm-ar-line-soft)', borderBottom: 0 } },
+            h('div', { className: 'dsm-ar-setting-copy' },
+              h('span', { className: 'dsm-ar-setting-title' }, t('effortLabel')),
+              h('span', { className: 'dsm-ar-setting-hint' }, t('effortHint'))),
+            h('div', { className: 'dsm-ar-setting-control' },
+              h(SegmentedChoice, {
+                id: 'dsm-ar-effort',
+                label: t('effortLabel'),
+                value: draft.reasoningEffort,
+                options: effortOptions,
+                disabled,
+                onChange: (nextEffort) => { setTestResult(null); edit({ reasoningEffort: nextEffort }); },
+              })))
           : null,
 
         catalog.status === 'loading' ? h('p', { className: 'dsm-ar-line', role: 'status' }, t('modelsLoading')) : null,
@@ -1279,72 +1894,96 @@ window.__ModuleLoader__.load({
       },
       h('div', { className: 'dsm-ar-section' },
         h('div', { className: 'dsm-ar-section-title' }, t('scopeSectionTitle')),
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-label', htmlFor: 'dsm-ar-scope' }, t('scopeLabel')),
-          h('select', {
-            id: 'dsm-ar-scope', className: 'dsm-ar-select', value: draft.scope, disabled,
-            onChange: (event) => edit({ scope: event.target.value }),
-          },
-          h('option', { value: 'all' }, t('scopeAll')),
-          h('option', { value: 'sensitive' }, t('scopeSensitive'))),
-          h('p', { className: 'dsm-ar-hint' }, t('scopeHint'))),
+        h('div', { className: 'dsm-ar-setting-row', style: { borderBottom: 0 } },
+          h('div', { className: 'dsm-ar-setting-copy' },
+            h('span', { className: 'dsm-ar-setting-title' }, t('scopeLabel')),
+            h('span', { className: 'dsm-ar-setting-hint' }, t('scopeHint'))),
+          h('div', { className: 'dsm-ar-setting-control' },
+            h(SegmentedChoice, {
+              id: 'dsm-ar-scope',
+              label: t('scopeLabel'),
+              value: draft.scope,
+              options: scopeOptions,
+              disabled,
+              onChange: (nextScope) => edit({ scope: nextScope }),
+            }))),
 
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-check', htmlFor: 'dsm-ar-internet' },
+        h('div', { className: 'dsm-ar-subrows', 'data-disabled': draft.scope !== 'sensitive' ? 'true' : undefined },
+          h('label', {
+            className: `dsm-ar-setting-row is-toggle${disabled || draft.scope !== 'sensitive' ? ' is-disabled' : ''}`,
+            htmlFor: 'dsm-ar-internet',
+          },
+          h('span', { className: 'dsm-ar-setting-copy' },
+            h('span', { className: 'dsm-ar-setting-title' }, t('reviewInternet')),
+            h('span', { className: 'dsm-ar-setting-hint' }, t('reviewInternetHint'))),
+          h('span', { className: 'dsm-ar-setting-control' },
             h('input', {
-              id: 'dsm-ar-internet', type: 'checkbox',
+              id: 'dsm-ar-internet', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
               checked: draft.reviewInternet, disabled: disabled || draft.scope !== 'sensitive',
               onChange: (event) => edit({ reviewInternet: event.target.checked }),
-            }),
-            h('span', null, t('reviewInternet')))),
+            }))),
 
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-check', htmlFor: 'dsm-ar-mcp' },
+          h('label', {
+            className: `dsm-ar-setting-row is-toggle${disabled || draft.scope !== 'sensitive' ? ' is-disabled' : ''}`,
+            htmlFor: 'dsm-ar-mcp',
+          },
+          h('span', { className: 'dsm-ar-setting-copy' },
+            h('span', { className: 'dsm-ar-setting-title' }, t('reviewMcp')),
+            h('span', { className: 'dsm-ar-setting-hint' }, t('reviewMcpHint'))),
+          h('span', { className: 'dsm-ar-setting-control' },
             h('input', {
-              id: 'dsm-ar-mcp', type: 'checkbox',
+              id: 'dsm-ar-mcp', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
               checked: draft.reviewMcp, disabled: disabled || draft.scope !== 'sensitive',
               onChange: (event) => edit({ reviewMcp: event.target.checked }),
-            }),
-            h('span', null, t('reviewMcp'))))),
+            }))))),
 
       h('div', { className: 'dsm-ar-section' },
         h('div', { className: 'dsm-ar-section-title' }, t('reasonSectionTitle')),
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-check', htmlFor: 'dsm-ar-zh-reason' },
+        h('label', { className: `dsm-ar-setting-row is-toggle${disabled ? ' is-disabled' : ''}`, htmlFor: 'dsm-ar-zh-reason' },
+          h('span', { className: 'dsm-ar-setting-copy' },
+            h('span', { className: 'dsm-ar-setting-title' }, t('chineseReason')),
+            h('span', { className: 'dsm-ar-setting-hint' }, t('chineseReasonHint'))),
+          h('span', { className: 'dsm-ar-setting-control' },
             h('input', {
-              id: 'dsm-ar-zh-reason', type: 'checkbox',
+              id: 'dsm-ar-zh-reason', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
               checked: draft.chineseReason, disabled,
               onChange: (event) => edit({ chineseReason: event.target.checked }),
-            }),
-            h('span', null, t('chineseReason'))),
-          h('p', { className: 'dsm-ar-hint' }, t('chineseReasonHint'))),
+            }))),
 
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-label', htmlFor: 'dsm-ar-on-block' }, t('onBlockLabel')),
-          h('select', {
-            id: 'dsm-ar-on-block', className: 'dsm-ar-select', value: draft.onBlock, disabled,
-            onChange: (event) => edit({ onBlock: event.target.value }),
-          },
-          h('option', { value: 'ask' }, t('onBlockAsk')),
-          h('option', { value: 'deny' }, t('onBlockDeny'))),
-          h('p', { className: 'dsm-ar-hint' }, t('onBlockHint'))),
+        h('div', { className: 'dsm-ar-setting-row' },
+          h('div', { className: 'dsm-ar-setting-copy' },
+            h('span', { className: 'dsm-ar-setting-title' }, t('onBlockLabel')),
+            h('span', { className: 'dsm-ar-setting-hint' }, t('onBlockHint'))),
+          h('div', { className: 'dsm-ar-setting-control' },
+            h(SegmentedChoice, {
+              id: 'dsm-ar-on-block',
+              label: t('onBlockLabel'),
+              value: draft.onBlock,
+              options: onBlockOptions,
+              disabled,
+              onChange: (nextOnBlock) => edit({ onBlock: nextOnBlock }),
+            }))),
 
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-label', htmlFor: 'dsm-ar-timeout' }, t('timeoutLabel')),
-          h('input', {
-            id: 'dsm-ar-timeout', className: 'dsm-ar-input dsm-ar-input-short', type: 'number',
-            min: 0, step: 1000, value: draft.reviewTimeoutMs === '' ? '' : String(draft.reviewTimeoutMs), disabled,
-            onChange: (event) => {
-              const raw = event.target.value;
-              if (raw === '') {
-                edit({ reviewTimeoutMs: '' });
-                return;
-              }
-              const parsed = Number(raw);
-              edit({ reviewTimeoutMs: Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0 });
-            },
-          }),
-          h('p', { className: 'dsm-ar-hint' }, t('timeoutHint')))));
+        h('div', { className: 'dsm-ar-setting-row' },
+          h('label', { className: 'dsm-ar-setting-copy', htmlFor: 'dsm-ar-timeout' },
+            h('span', { className: 'dsm-ar-setting-title' }, t('timeoutLabel')),
+            h('span', { className: 'dsm-ar-setting-hint' }, t('timeoutHint'))),
+          h('div', { className: 'dsm-ar-setting-control' },
+            h('div', { className: 'dsm-ar-num-wrap', 'data-disabled': disabled ? 'true' : undefined },
+              h('input', {
+                id: 'dsm-ar-timeout', className: 'dsm-ar-num-input', type: 'number',
+                min: 0, step: 1000, value: draft.reviewTimeoutMs === '' ? '' : String(draft.reviewTimeoutMs), disabled,
+                onChange: (event) => {
+                  const raw = event.target.value;
+                  if (raw === '') {
+                    edit({ reviewTimeoutMs: '' });
+                    return;
+                  }
+                  const parsed = Number(raw);
+                  edit({ reviewTimeoutMs: Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0 });
+                },
+              }),
+              h('span', { className: 'dsm-ar-num-unit', 'aria-hidden': true }, t('timeoutUnit')))))));
 
       const pluginPanel = h('div', {
         key: 'panel-plugin', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'plugin',
@@ -1483,6 +2122,9 @@ window.__ModuleLoader__.load({
     exports.parseRouteKey = parseRouteKey;
     exports.buildSaveOps = buildSaveOps;
     exports.sameDraft = sameDraft;
+    exports.normalizeModelGroups = normalizeModelGroups;
+    exports.filterModelGroups = filterModelGroups;
+    exports.buildPickerItems = buildPickerItems;
     return module.exports;
   },
 });
