@@ -1,0 +1,242 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  REASON_POLICY_MARKER,
+  REVIEW_POLICY_PREFIX,
+  REVIEWER_TIMEOUT_CODE,
+  isReviewRequest,
+  parseStrictDecision,
+  routeReview,
+  runTestReview,
+  withChineseReasonPolicy,
+  withReviewDeadline,
+} from '../lib/review-route.js';
+
+async function* chunksOf(items) {
+  for (const item of items) yield item;
+}
+
+async function collect(stream) {
+  const result = [];
+  for await (const chunk of stream) result.push(chunk);
+  return result;
+}
+
+function decisionChunks(text) {
+  return chunksOf([
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text },
+    { type: 'block-end', index: 0, block: { type: 'text', text } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]);
+}
+
+function frozenReviewOptions(overrides = {}) {
+  const options = {
+    provider: 'deepseek-account',
+    model: 'deepseek-reasoner',
+    system: `${REVIEW_POLICY_PREFIX}Policy body`,
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'ENVIRONMENT\n{"cwd":"/workspace"}' }] },
+      {
+        role: 'user',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            kind: 'tool-call',
+            role: 'fact',
+            mode: 'native',
+            name: 'read',
+            arguments: '{"file_path":"README.md"}',
+          }),
+        }],
+      },
+    ],
+    temperature: 0,
+    purpose: 'auto-review',
+    ...overrides,
+  };
+  return Object.freeze(options);
+}
+
+test('isReviewRequest 识别 purpose 或 REVIEW_POLICY 前缀，普通对话放行', () => {
+  assert.equal(isReviewRequest({ provider: 'p', model: 'm', system: 'You are helpful.' }), false);
+  assert.equal(isReviewRequest({ provider: 'p', model: 'm', purpose: 'auto-review' }), true);
+  assert.equal(isReviewRequest({ provider: 'p', model: 'm', system: `${REVIEW_POLICY_PREFIX}Rules` }), true);
+});
+
+test('withChineseReasonPolicy 幂等追加简体中文拒绝原因约束', () => {
+  const base = `${REVIEW_POLICY_PREFIX}Rules`;
+  const once = withChineseReasonPolicy(base);
+  assert.ok(once.includes(REASON_POLICY_MARKER));
+  assert.equal(withChineseReasonPolicy(once), once);
+  assert.equal(withChineseReasonPolicy('Other system prompt'), 'Other system prompt');
+});
+
+test('未配置独立模型时跟随主模型；改写后不会对冻结对象变异，且重入不会死循环', async () => {
+  const dispatched = [];
+  const records = [];
+  const options = frozenReviewOptions();
+  const settings = {
+    provider: '',
+    model: '',
+    reasoningEffort: 'low',
+    scope: 'all',
+    chineseReason: true,
+    reviewTimeoutMs: 0,
+  };
+
+  const dispatch = (req) => {
+    dispatched.push(req);
+    // 模拟重入 llm/stream waterfall：已标记请求必须返回 undefined
+    assert.equal(routeReview(req, settings, { dispatch }), undefined);
+    return decisionChunks('{"risk":"low","decision":"allow"}');
+  };
+
+  const stream = routeReview(options, settings, { dispatch, onRecord: (r) => records.push(r) });
+  assert.ok(stream);
+  const chunks = await collect(stream);
+  assert.equal(chunks.at(-1).reason.kind, 'stop');
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0].provider, 'deepseek-account');
+  assert.equal(dispatched[0].model, 'deepseek-reasoner');
+  assert.equal(dispatched[0].reasoningEffort, undefined, '跟随主模型时不附加独立思考强度');
+  assert.ok(dispatched[0].system.includes(REASON_POLICY_MARKER));
+  assert.equal(records.length, 1);
+  assert.equal(records[0].outcome, 'allow');
+  assert.equal(records[0].customModel, false);
+});
+
+test('指定独立模型与思考强度：支持时保留，不支持时自动省略并记日志', async () => {
+  const dispatched = [];
+  const warnings = [];
+  const options = frozenReviewOptions();
+
+  const streamSupported = routeReview(
+    options,
+    { provider: 'openrouter', model: 'fast-guard', reasoningEffort: 'low', scope: 'all', chineseReason: false, reviewTimeoutMs: 0 },
+    {
+      dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); },
+      resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }),
+      logger: { warn: (msg) => warnings.push(msg) },
+    },
+  );
+  await collect(streamSupported);
+  assert.equal(dispatched[0].provider, 'openrouter');
+  assert.equal(dispatched[0].model, 'fast-guard');
+  assert.equal(dispatched[0].reasoningEffort, 'low');
+  assert.equal(warnings.length, 0);
+
+  const streamUnsupported = routeReview(
+    options,
+    { provider: 'openrouter', model: 'plain-chat', reasoningEffort: 'low', scope: 'all', chineseReason: false, reviewTimeoutMs: 0 },
+    {
+      dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); },
+      resolveModelInfo: async () => ({ provider: 'openrouter', id: 'plain-chat', name: 'Plain' }),
+      logger: { warn: (msg) => warnings.push(msg) },
+    },
+  );
+  await collect(streamUnsupported);
+  assert.equal(dispatched[1].provider, 'openrouter');
+  assert.equal(dispatched[1].model, 'plain-chat');
+  assert.equal('reasoningEffort' in dispatched[1], false);
+  assert.equal(warnings.length, 1);
+});
+
+test('只填 provider 或只填 model 视为半配置，安全回退到主模型', async () => {
+  const dispatched = [];
+  const stream = routeReview(
+    frozenReviewOptions(),
+    { provider: 'custom-only', model: '', scope: 'all', chineseReason: true, reviewTimeoutMs: 0 },
+    { dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); } },
+  );
+  await collect(stream);
+  assert.equal(dispatched[0].provider, 'deepseek-account');
+  assert.equal(dispatched[0].model, 'deepseek-reasoner');
+});
+
+test('sensitive 范围过滤跳过项目内普通读取，直接产出合成 allow 流而不调模型', async () => {
+  let called = 0;
+  const records = [];
+  const stream = routeReview(
+    frozenReviewOptions(),
+    { provider: 'p', model: 'm', scope: 'sensitive', chineseReason: true, reviewTimeoutMs: 1000 },
+    {
+      dispatch: () => { called += 1; return decisionChunks('{"risk":"low","decision":"allow"}'); },
+      onRecord: (record) => records.push(record),
+    },
+  );
+  const chunks = await collect(stream);
+  assert.equal(called, 0);
+  assert.equal(chunks.find((c) => c.type === 'text-delta').text, '{"risk":"low","decision":"allow"}');
+  assert.equal(records[0].outcome, 'skipped');
+});
+
+test('审查超时中止底层请求并发出 REVIEWER_TIMEOUT 结束块', async () => {
+  let aborted = false;
+  const neverEnding = {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => new Promise(() => {}),
+        return: async () => ({ done: true, value: undefined }),
+      };
+    },
+  };
+  const chunks = await collect(withReviewDeadline(neverEnding, 25, () => { aborted = true; }));
+  assert.equal(aborted, true);
+  assert.equal(chunks.length, 1);
+  assert.equal(chunks[0].type, 'finish');
+  assert.equal(chunks[0].reason.kind, 'error');
+  assert.equal(chunks[0].reason.failure.code, REVIEWER_TIMEOUT_CODE);
+});
+
+test('parseStrictDecision 严格核对 DSH 允许的 6 种 JSON 形态', () => {
+  assert.deepEqual(parseStrictDecision('{"risk":"low","decision":"allow"}'), { risk: 'low', decision: 'allow' });
+  assert.deepEqual(parseStrictDecision('{"risk":"medium","decision":"allow"}'), { risk: 'medium', decision: 'allow' });
+  assert.deepEqual(parseStrictDecision('{"risk":"medium","decision":"deny"}'), { risk: 'medium', decision: 'deny' });
+  assert.deepEqual(parseStrictDecision('{"risk":"medium","decision":"deny","reason":"需确认"}'), { risk: 'medium', decision: 'deny', reason: '需确认' });
+  assert.deepEqual(parseStrictDecision('{"risk":"high","decision":"deny"}'), { risk: 'high', decision: 'deny' });
+  assert.deepEqual(parseStrictDecision('{"risk":"high","decision":"deny","reason":"禁止外泄"}'), { risk: 'high', decision: 'deny', reason: '禁止外泄' });
+
+  for (const invalid of [
+    '{"risk":"low","decision":"deny"}',
+    '{"risk":"high","decision":"allow"}',
+    '{"risk":"low","decision":"allow","reason":"ok"}',
+    '{"risk":"low","risk":"low","decision":"allow"}',
+    '```json\n{"risk":"low","decision":"allow"}\n```',
+    '[]',
+  ]) {
+    assert.throws(() => parseStrictDecision(invalid));
+  }
+});
+
+test('runTestReview 验证正常通过、协议不兼容与适配器报错', async () => {
+  const ok = await runTestReview({
+    llm: { stream: () => decisionChunks('{"risk":"low","decision":"allow"}') },
+    provider: 'test-p',
+    model: 'test-m',
+  });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.decision, { risk: 'low', decision: 'allow' });
+
+  const badProtocol = await runTestReview({
+    llm: { stream: () => decisionChunks('```json\n{"risk":"low","decision":"allow"}\n```') },
+    provider: 'test-p',
+    model: 'test-m',
+  });
+  assert.equal(badProtocol.ok, false);
+  assert.equal(badProtocol.protocolError, true);
+  assert.match(badProtocol.reason, /严格 JSON 校验/);
+
+  const adapterError = await runTestReview({
+    llm: {
+      stream: () => chunksOf([
+        { type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH', message: 'invalid api key' } } },
+      ]),
+    },
+    provider: 'test-p',
+    model: 'test-m',
+  });
+  assert.equal(adapterError.ok, false);
+  assert.match(adapterError.reason, /AUTH: invalid api key/);
+});

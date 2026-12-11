@@ -1,0 +1,70 @@
+{
+  "name": "@zhiqiangme/dsh-auto-review",
+  "version": "26.12.11",
+  "description": "为 DSH 自动审查提供图形化模型切换、新会话默认开启自动审查，以及敏感范围过滤、中文拒绝原因、超时保护与拦截询问。",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "auto-review",
+    "permission-presets"
+  ],
+  "author": "zhiqiangme",
+  "homepage": "https://github.com/zhiqiangme/dsh-plugins/tree/main/dsh-auto-review#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhiqiangme/dsh-plugins.git",
+    "directory": "dsh-auto-review"
+  },
+  "bugs": {
+    "url": "https://github.com/zhiqiangme/dsh-plugins/issues"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "icons/auto-review.svg",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": [
+    "lib",
+    "icons",
+    "locale/*.json",
+    "locale/detail.*.md",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-remotes"
+      ],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4",
+    "@deepseek-ai/schemastery": "^3.18.5"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

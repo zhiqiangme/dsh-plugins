@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Auto Review Enhanced",
+    "description": "Pick a dedicated Auto review model in GUI, default new sessions to Auto review, and add sensitive-only scope, Chinese reasons, timeout guard, and ask-on-block.",
+    "detail": "locale/detail.en.md"
+  }
+}

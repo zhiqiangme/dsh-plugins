@@ -1,0 +1,7 @@
+# dsh-auto-review 的挂载声明。
+#
+# 注意：`id:` 那一行后面不要写行尾注释——DSH 商城预检用正则抓该行的值，
+# 行尾注释会让它抓不到 entry ID。
+- insert:
+    - id: dsh-auto-review
+      name: '@zhiqiangme/dsh-auto-review'
