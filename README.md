@@ -4,31 +4,28 @@
 
 | 插件 | npm 包 | 作用 |
 | --- | --- | --- |
-| [dsh-presets-zh](dsh-presets-zh/) | `@zhiqiangme/dsh-presets-zh` | 中文标准、中文 PTC、中文极简与中文创造，可分别设置 |
 | [dsh-tavily-search](dsh-tavily-search/) | `@zhiqiangme/dsh-tavily-search` | 在 DSH「网页搜索与获取」中选择 Tavily，或在插件卡片里一键接入。兼容旧版 DSH 的搜索接口 |
 
 插件自身的行为与配置见各自目录下的 README。
 
 > [!IMPORTANT]
-> **DSH Magpie 插件已停止维护。** 请在 [Magpie](https://usemagpie.ai/) 的「Agent」页直接接入 DeepSeek Harness。旧用户可按[迁移步骤](archive/dsh-magpie/#迁移到-magpie)切换已有会话和模型。
+> - **中文预设（`@zhiqiangme/dsh-presets-zh`）已停止维护。** [26.12.6](https://github.com/zhiqiangme/dsh-plugins/releases/tag/presets-zh-v26.12.6) 是最后一个版本，已归档至 [archive/dsh-presets-zh](archive/dsh-presets-zh/)。建议改用 DSH 内置预设；若新任务默认仍选着本插件模式，请先在 DSH「设置 → Agent 预设」切换后再停用或卸载。
+> - **DSH Magpie 插件已停止维护。** 请在 [Magpie](https://usemagpie.ai/) 的「Agent」页直接接入 DeepSeek Harness。旧用户可按[迁移步骤](archive/dsh-magpie/#迁移到-magpie)切换已有会话和模型。
 
 ## 从 npm 安装（推荐）
 
 先**完全退出** DSH 桌面版（托盘图标里也要退出），然后在终端运行（`dsh` 命令随 DSH 桌面版一起安装）：
 
 ```powershell
-dsh plugin --profile desktop add @zhiqiangme/dsh-presets-zh
 dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search
 ```
 
-重新打开 DSH 即生效，插件出现在「插件」页。可按需单独安装；装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。
-
-- **中文预设** 提供四种中文模式（含内置极简的中文版），可从 npm 或通过 `presets-zh` 别名从源码安装。
+重新打开 DSH 即生效，插件出现在「插件」页。装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。
 
 更新与卸载：
 
 ```powershell
-dsh plugin --profile desktop update --latest @zhiqiangme/dsh-presets-zh @zhiqiangme/dsh-tavily-search
+dsh plugin --profile desktop update --latest @zhiqiangme/dsh-tavily-search
 dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 ```
 
@@ -45,14 +42,14 @@ dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 双击仓库根目录的 `install-plugins.cmd`（Windows），按提示选（直接回车都是默认项）：
 
 1. 操作：**安装 / 更新**（默认）、卸载、查看安装状态
-2. 插件：**全部**（默认，即 Tavily Search 和中文预设）、或单独选择
+2. 插件：**全部**（默认，当前为 Tavily Search）、或单独选择
 3. 装到哪个 DSH：**Desktop**（默认）、Web（`dsh web`）、CLI（`dsh headless`）、全部三个
 
 完成后重启对应的 DSH 生效。双击交互安装到 Desktop 时，最后一步会询问「按回车启动 DSH 桌面版」：回车即启动（桌面版还在运行时会先要求完全退出，否则只会唤醒旧实例），输入其它内容跳过；启动后安装窗口自动关闭。带参数的脚本化调用不询问。也可以在终端里带参数一行跑完（参数都可省略，省略的会询问）：
 
 ```powershell
 .\install-plugins.cmd --action install --plugins all --profiles desktop --yes
-.\install-plugins.cmd --action install --plugins presets-zh --profiles desktop --yes
+.\install-plugins.cmd --action install --plugins tavily-search --profiles desktop --yes
 .\install-plugins.cmd --action status --profiles desktop,web,cli
 .\install-plugins.cmd --help
 ```
@@ -78,7 +75,7 @@ dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 ## 版本号
 
 各插件独立发版，版本号用发布流水线的 UTC 日期 `年.月.日`（年取后两位，不补零）：2026-10-11 发布即 `26.10.11`。
-git tag 带插件前缀，例如 `presets-zh-v26.11.24`、`tavily-search-v26.11.12`。
+git tag 带插件前缀，例如 `tavily-search-v26.11.12`。
 
 同一插件每天最多发布一个正式版；npm 已发布的版本不能覆盖。版本必须严格递增，不能用
 `26.10.16.1`（不是合法 SemVer）或 `26.10.16-1`（低于同号正式版）补发当天的正式版。
@@ -95,16 +92,15 @@ git tag 带插件前缀，例如 `presets-zh-v26.11.24`、`tavily-search-v26.11.
 
 普通代码或文档提交不发布；添加本工作流也不会自动补发现有的 `26.10.16`。
 PR 和 `main` 都会执行 [ci.yml](.github/workflows/ci.yml)：Node 22 / 24，Windows 和 Linux 均测试维护中的插件
-（Tavily Search 和中文预设）与仓库脚本。测试使用内置 runner 和宿主替身，不需要安装 DSH 桌面版或真实后端。
+（Tavily Search）与仓库脚本。测试使用内置 runner 和宿主替身，不需要安装 DSH 桌面版或真实后端。
 
 ### 首次启用
 
-先把工作流推送到 GitHub，再到以下 npm 包的 **Settings → Trusted publishing** 分别添加 GitHub Actions（新包需先完成 npm 包初始化）：
+先把工作流推送到 GitHub，再到以下 npm 包的 **Settings → Trusted publishing** 添加 GitHub Actions（新包需先完成 npm 包初始化）：
 
-- `@zhiqiangme/dsh-presets-zh`
 - `@zhiqiangme/dsh-tavily-search`
 
-两个包填写相同信息：用户 `zhiqiangme`，仓库 `dsh-plugins`，工作流文件名 **`release.yml`**
+填写信息：用户 `zhiqiangme`，仓库 `dsh-plugins`，工作流文件名 **`release.yml`**
 （只填文件名），允许直接执行 **`npm publish`**。本工作流未使用 GitHub Environment，环境名称留空。
 只授权 `npm stage publish` 会要求人工批准，不能完成这里的全自动发布。
 
@@ -140,12 +136,12 @@ CI 使用 GitHub 托管 runner、Node 24、npm ≥11.5.1，以及 `id-token: wri
 各插件共用一个仓库，提交信息带范围前缀，`git log --oneline` 里一眼分得清是哪个插件在动：
 
 ```
-新增(presets-zh)：添加中文预设
+功能(tavily-search)：支持查看剩余额度
 修复(tavily-search)：…
 文档(repo)：…
 ```
 
-- **范围 = 改动涉及的插件**：`presets-zh` / `tavily-search`
+- **范围 = 改动涉及的插件**：`tavily-search`
 - 只涉及仓库级文件（根 `README.md`、`install-plugins.cmd`、`scripts/`），或**同时**涉及多个插件时，用 `repo`
 - 格式为 `类型(范围)：描述`，类型用 `新增 / 修复 / 文档 / 移除 / 调整 / 改进 / 测试`
 

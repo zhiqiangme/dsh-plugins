@@ -5,26 +5,26 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { desktopExeFrom, installInto, resolvePlugins } from '../install-plugins.mjs';
 
-test('中文预设可按别名与包名单独选择', () => {
-  const [plugin] = resolvePlugins('presets-zh');
-  assert.equal(plugin.name, '@zhiqiangme/dsh-presets-zh');
-  assert.equal(plugin.folder, 'dsh-presets-zh');
+test('Tavily 搜索可按别名与包名单独选择', () => {
+  const [plugin] = resolvePlugins('tavily-search');
+  assert.equal(plugin.name, '@zhiqiangme/dsh-tavily-search');
+  assert.equal(plugin.folder, 'dsh-tavily-search');
   assert.deepEqual(resolvePlugins(plugin.name), [plugin]);
 });
 
 test('全部即维护中的插件，重复选择只算一次', () => {
-  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search', 'presets-zh']);
-  assert.equal(resolvePlugins('presets-zh,presets-zh').length, 1);
+  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search']);
+  assert.equal(resolvePlugins('tavily-search,tavily-search').length, 1);
 });
 
 test('停止维护的插件改由各自目录内的脚本安装，这里不再受理', () => {
-  for (const alias of ['magpie', 'dsh-magpie', '@zhiqiangme/dsh-magpie', 'workbuddy', 'opencode2api', 'minimal-prompt', 'unknown']) {
+  for (const alias of [
+    'presets-zh', 'dsh-presets-zh', '@zhiqiangme/dsh-presets-zh',
+    'magpie', 'dsh-magpie', '@zhiqiangme/dsh-magpie',
+    'workbuddy', 'opencode2api', 'minimal-prompt', 'unknown',
+  ]) {
     assert.throws(() => resolvePlugins(alias), /未知插件/);
   }
-});
-
-test('安装中文预设不会移除旧极简提示词', () => {
-  assert.deepEqual(resolvePlugins('presets-zh')[0].legacy, []);
 });
 
 // desktopExeFrom 只处理 Windows 的 dsh.cmd 路径；POSIX 的 resolve 会把盘符当成相对路径。
@@ -88,32 +88,34 @@ function installFixture(t, manifest) {
   return { dir, read, write, calls, host: { waitIdle: async () => true, runPlugin } };
 }
 
-test('混合更新保留停用、启用状态以及 CLI 写入的最新元数据', async (t) => {
-  const [disabled, enabled] = resolvePlugins('tavily-search,presets-zh');
-  const fixture = installFixture(t, {
-    dependencies: { [disabled.name]: '26.1.1', [enabled.name]: '26.1.1', other: '1.0.0' },
-    dsh: { profile: { bundles: ['base', enabled.name, 'base'], custom: true } },
-    private: true,
+for (const enabled of [false, true]) {
+  test(`更新保留${enabled ? '启用' : '停用'}状态以及 CLI 写入的最新元数据`, async (t) => {
+    const [plugin] = resolvePlugins('tavily-search');
+    const fixture = installFixture(t, {
+      dependencies: { [plugin.name]: '26.1.1', other: '1.0.0' },
+      dsh: { profile: { bundles: enabled ? ['base', plugin.name, 'base'] : ['base', 'base'], custom: true } },
+      private: true,
+    });
+    const config = '# keep config\r\n- id: dsh-tavily-search\r\n  config:\r\n    enabled: true\r\n';
+    writeFileSync(join(fixture.dir, 'cordis.patch.yml'), config);
+    assert.equal(await installInto('web', [plugin], fixture.host), true);
+    const after = fixture.read();
+    assert.deepEqual(after.dsh.profile.bundles, enabled ? ['base', 'base', plugin.name] : ['base', 'base']);
+    assert.equal(after.dependencies[plugin.name], `file:${plugin.dir}`);
+    assert.equal(after.dependencies.other, '1.0.0');
+    assert.equal(after.packageManager, 'pnpm@11.28.5');
+    assert.equal(after.dsh.profile.custom, true);
+    assert.equal(after.private, true);
+    assert.equal(readFileSync(join(fixture.dir, 'cordis.patch.yml'), 'utf8'), config);
+    assert.deepEqual(fixture.calls, [
+      ['remove', plugin.name],
+      ['add', `file:${plugin.dir}`],
+    ]);
   });
-  const config = '# keep config\r\n- id: dsh-tavily-search\r\n  config:\r\n    enabled: true\r\n';
-  writeFileSync(join(fixture.dir, 'cordis.patch.yml'), config);
-  assert.equal(await installInto('web', [disabled, enabled], fixture.host), true);
-  const after = fixture.read();
-  assert.deepEqual(after.dsh.profile.bundles, ['base', 'base', enabled.name]);
-  assert.equal(after.dependencies[disabled.name], `file:${disabled.dir}`);
-  assert.equal(after.dependencies.other, '1.0.0');
-  assert.equal(after.packageManager, 'pnpm@11.28.5');
-  assert.equal(after.dsh.profile.custom, true);
-  assert.equal(after.private, true);
-  assert.equal(readFileSync(join(fixture.dir, 'cordis.patch.yml'), 'utf8'), config);
-  assert.deepEqual(fixture.calls, [
-    ['remove', disabled.name, enabled.name],
-    ['add', `file:${disabled.dir}`, `file:${enabled.dir}`],
-  ]);
-});
+}
 
 test('代码已是最新的停用插件无需重装或改写 manifest', async (t) => {
-  const [plugin] = resolvePlugins('presets-zh');
+  const [plugin] = resolvePlugins('tavily-search');
   const before = { dependencies: { [plugin.name]: `file:${plugin.dir}` }, dsh: { profile: { bundles: ['base'] } } };
   const fixture = installFixture(t, before);
   copyPlugin(plugin, fixture.dir);
@@ -151,7 +153,7 @@ test('清理残留旧包时不重新启用已是最新的当前包，也不空�
 });
 
 test('以宿主退出后的最终状态为准', async (t) => {
-  const [plugin] = resolvePlugins('presets-zh');
+  const [plugin] = resolvePlugins('tavily-search');
   const fixture = installFixture(t, {
     dependencies: { [plugin.name]: '26.1.1' }, dsh: { profile: { bundles: [plugin.name] } },
   });
@@ -166,7 +168,7 @@ test('以宿主退出后的最终状态为准', async (t) => {
 });
 
 test('add 已写入依赖但最终报失败时仍恢复停用状态', async (t) => {
-  const [plugin] = resolvePlugins('presets-zh');
+  const [plugin] = resolvePlugins('tavily-search');
   const fixture = installFixture(t, {
     dependencies: { [plugin.name]: '26.1.1' }, dsh: { profile: { bundles: ['base'] } },
   });
@@ -178,7 +180,7 @@ test('add 已写入依赖但最终报失败时仍恢复停用状态', async (t) 
 });
 
 test('新 profile 首次安装默认启用', async (t) => {
-  const [plugin] = resolvePlugins('presets-zh');
+  const [plugin] = resolvePlugins('tavily-search');
   const fixture = installFixture(t);
   assert.equal(await installInto('web', [plugin], fixture.host), true);
   assert.deepEqual(fixture.read().dsh.profile.bundles, [plugin.name]);

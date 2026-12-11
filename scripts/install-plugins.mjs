@@ -35,7 +35,6 @@ const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
  */
 const CATALOG = [
   { folder: 'dsh-tavily-search', alias: 'tavily-search', title: 'Tavily 网页搜索', legacy: ['dsh-tavily-search', 'dsh-autostart-websearch'] },
-  { folder: 'dsh-presets-zh', alias: 'presets-zh', title: '中文预设', legacy: [] },
 ].map((plugin) => {
   const dir = join(REPO_ROOT, plugin.folder);
   let name = plugin.folder;
@@ -536,7 +535,7 @@ function resolveProfiles(value) {
   return result;
 }
 
-const HELP = `用法：install-plugins.cmd [--action install|uninstall|status] [--plugins all|tavily-search|presets-zh]
+const HELP = `用法：install-plugins.cmd [--action install|uninstall|status] [--plugins all|tavily-search]
                            [--profiles desktop|web|cli|all|<其它 profile 名>] [--yes]
 不带参数时逐项询问；--plugins / --profiles 可用逗号分隔多个值。
 停止维护的插件不在这里，用它们目录内的 install-plugins.cmd。`;

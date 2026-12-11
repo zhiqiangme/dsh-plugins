@@ -1,6 +1,11 @@
 # 中文预设
 
-独立包名：`@zhiqiangme/dsh-presets-zh`；安装别名：`presets-zh`。
+> [!WARNING]
+> **本插件自 2026 年 12 月 11 日起停止维护。** [26.12.6](https://github.com/zhiqiangme/dsh-plugins/releases/tag/presets-zh-v26.12.6) 是最后一个版本，之后不再跟进 DeepSeek Harness 内置预设与工具说明的变更；已安装的版本可以继续使用，但 DSH 升级后可能失效。建议改用 DSH 内置预设。
+>
+> 如需卸载，且新任务默认仍选着本插件提供的模式，请先在 DSH「设置 → Agent 预设」把默认切换回内置预设，再停用并卸载 **`@zhiqiangme/dsh-presets-zh`**，避免新任务创建失败。
+
+独立包名：`@zhiqiangme/dsh-presets-zh`；历史安装别名：`presets-zh`。
 
 一个插件提供四种模式，在 DSH「插件 → 中文预设」里每种模式一个页签，分别配置开关、显示名称、描述和系统提示词。修改后点击「保存设置」，无需手工改 YAML。
 
@@ -13,18 +18,20 @@
 
 内部 ID 统一为内置模式 ID 加 `-zh` 后缀。四种模式默认全部启用；安装后 DSH 的新任务默认模式不变，需要时在模式页签点「设为新任务默认」。
 
-## 安装
+## 旧版安装
 
-先完全退出 DSH（包括托盘），从 npm 安装：
+需要在旧环境重装时，先完全退出 DSH（包括托盘），然后双击本目录的 `install-plugins.cmd`，或在本目录运行：
 
 ```powershell
-dsh plugin --profile desktop add @zhiqiangme/dsh-presets-zh
+.\install-plugins.cmd --action install --profiles desktop --yes
 ```
 
-也可在仓库根目录从源码安装：
+该脚本只管理本插件，可安装、卸载或查看安装状态。若之前从仓库根目录安装过并且仍需保留旧插件，重新运行归档安装脚本可将来源切换到 `archive/dsh-presets-zh`，原插件配置和启用状态会保留。
+
+需要安装历史 npm 版本时，可以指定 `@zhiqiangme/dsh-presets-zh@26.12.6`：
 
 ```powershell
-.\install-plugins.cmd --action install --plugins presets-zh --profiles desktop --yes
+dsh plugin --profile desktop add @zhiqiangme/dsh-presets-zh@26.12.6
 ```
 
 重开 DSH，在插件列表打开「中文预设」即可设置四种模式。Web / CLI 安装时将 `desktop` 换为对应 profile。
@@ -115,7 +122,7 @@ dsh plugin --profile desktop add @zhiqiangme/dsh-presets-zh
 ## 开发
 
 ```powershell
-cd dsh-presets-zh
+cd archive/dsh-presets-zh
 npm ci --ignore-scripts
 npm test
 ```

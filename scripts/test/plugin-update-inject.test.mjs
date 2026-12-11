@@ -1,16 +1,15 @@
 /**
  * 维护中的插件官方更新都靠动态 inject 读 remote.pluginManager。各插件自己的测试用假 remote，
  * 测不出 cordis「不许读未声明服务」的限制，这里用真实 cordis 和宿主相同的服务结构跑一遍。
- * cordis 来自 dsh-presets-zh 的测试依赖，CI 在运行本目录之前已经安装。
+ * cordis 来自 scripts/ 的测试依赖，CI 在运行本目录之前已经安装。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Context, Service } from '../../dsh-presets-zh/node_modules/@deepseek-ai/cordis/lib/index.js';
+import { Context, Service } from '@deepseek-ai/cordis';
 
 const PLUGINS = [
-  ['dsh-presets-zh', '@zhiqiangme/dsh-presets-zh'],
   ['dsh-tavily-search', '@zhiqiangme/dsh-tavily-search'],
 ];
 const INSTALLED = '26.1.1';

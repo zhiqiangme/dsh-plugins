@@ -31,15 +31,12 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      # 预设插件使用宿主同款配置 schema；测试前安装其锁定的 peer 依赖。
-      - name: Install preset test dependencies
-        working-directory: dsh-presets-zh
+      # 脚本测试使用真实 cordis 验证动态 inject 约束；测试前安装锁定的开发依赖。
+      - name: Install script test dependencies
+        working-directory: scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test repository scripts
         run: node --test scripts/test/*.test.mjs
       - name: Test Tavily Search
         working-directory: dsh-tavily-search
-        run: node --test test/*.test.mjs
-      - name: Test Chinese Presets
-        working-directory: dsh-presets-zh
         run: node --test test/*.test.mjs

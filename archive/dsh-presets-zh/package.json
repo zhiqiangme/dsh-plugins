@@ -1,7 +1,7 @@
 {
   "name": "@zhiqiangme/dsh-presets-zh",
   "version": "26.12.6",
-  "description": "提供中文标准、中文 PTC、中文极简和中文创造四种预设，各模式可独立配置。",
+  "description": "已停止维护。提供中文标准、中文 PTC、中文极简和中文创造四种预设，各模式可独立配置。",
   "keywords": [
     "dsh",
     "deepseek-harness",
@@ -11,11 +11,11 @@
     "presets-zh"
   ],
   "author": "zhiqiangme",
-  "homepage": "https://github.com/zhiqiangme/dsh-plugins/tree/main/dsh-presets-zh#readme",
+  "homepage": "https://github.com/zhiqiangme/dsh-plugins/tree/main/archive/dsh-presets-zh#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/zhiqiangme/dsh-plugins.git",
-    "directory": "dsh-presets-zh"
+    "directory": "archive/dsh-presets-zh"
   },
   "bugs": {
     "url": "https://github.com/zhiqiangme/dsh-plugins/issues"

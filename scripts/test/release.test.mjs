@@ -10,7 +10,7 @@ import {
 } from '../release.mjs';
 
 function git(cwd, ...args) {
-  return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true }).trim();
+  return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'init.templateDir=', ...args], { cwd, encoding: 'utf8', windowsHide: true }).trim();
 }
 
 function manifest(plugin, version = '26.10.15') {
@@ -53,16 +53,14 @@ test('版本比较：日期按数字排序，支持跨月跨年，拒绝非法�
   }
 });
 
-test('push 计划：扫描整个 push 范围，独立选择版本有变更的包', (t) => {
+test('push 计划：扫描整个 push 范围，选择版本有变更的包', (t) => {
   const repo = repository(t);
-  repo.setVersion('presets-zh', '26.10.16');
-  repo.commit('调整(presets-zh)：发布版本');
   repo.setVersion('tavily-search', '26.10.16');
   repo.commit('调整(tavily-search)：发布版本');
   writeFileSync(join(repo.cwd, 'README.md'), '文档改动');
   const sha = repo.commit('文档(repo)：补充说明');
   assert.deepEqual(planReleases({ cwd: repo.cwd, before: repo.before }), {
-    sha, releases: [{ plugin: 'tavily-search', version: '26.10.16' }, { plugin: 'presets-zh', version: '26.10.16' }],
+    sha, releases: [{ plugin: 'tavily-search', version: '26.10.16' }],
   });
 });
 
@@ -73,28 +71,35 @@ test('push 计划：代码和文档有变化但版本未变时不发布', (t) =>
   assert.deepEqual(planReleases({ cwd: repo.cwd, before: repo.before }), { sha, releases: [] });
 });
 
-test('Magpie 归档后既不会自动发布，也不能手动补发', (t) => {
+test('已归档插件既不会自动发布，也不能手动补发', (t) => {
   const repo = repository(t);
-  const archive = join(repo.cwd, 'archive', 'dsh-magpie');
-  mkdirSync(archive, { recursive: true });
-  writeFileSync(join(archive, 'package.json'), JSON.stringify({ name: '@zhiqiangme/dsh-magpie', version: '26.12.7' }));
-  const sha = repo.commit('归档(magpie)：保留历史版本');
+  for (const [dir, name, version] of [
+    ['dsh-magpie', '@zhiqiangme/dsh-magpie', '26.12.7'],
+    ['dsh-presets-zh', '@zhiqiangme/dsh-presets-zh', '26.12.6'],
+  ]) {
+    const archive = join(repo.cwd, 'archive', dir);
+    mkdirSync(archive, { recursive: true });
+    writeFileSync(join(archive, 'package.json'), JSON.stringify({ name, version }));
+  }
+  const sha = repo.commit('归档(repo)：保留历史版本');
   assert.deepEqual(planReleases({ cwd: repo.cwd, before: repo.before }), { sha, releases: [] });
-  assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'magpie', sha }), /未知插件/);
+  for (const id of ['magpie', 'presets-zh']) {
+    assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: id, sha }), /未知插件/);
+  }
 });
 
-test('push 计划：新增中文预设包在基线中不存在时只计划新包，不补发旧包', (t) => {
+test('push 计划：新增插件包在基线中不存在时直接纳入计划', (t) => {
   const repo = repository(t);
-  git(repo.cwd, 'rm', '-r', '--', 'dsh-presets-zh');
+  git(repo.cwd, 'rm', '-r', '--', 'dsh-tavily-search');
   const before = repo.commit('新增前基线');
-  repo.setVersion('presets-zh', '26.10.22');
-  const sha = repo.commit('新增中文预设');
-  assert.deepEqual(planReleases({ cwd: repo.cwd, before }), { sha, releases: [{ plugin: 'presets-zh', version: '26.10.22' }] });
+  repo.setVersion('tavily-search', '26.10.22');
+  const sha = repo.commit('新增插件');
+  assert.deepEqual(planReleases({ cwd: repo.cwd, before }), { sha, releases: [{ plugin: 'tavily-search', version: '26.10.22' }] });
 });
 
 test('push 计划：拒绝版本倒退和没有差异基线的首次 push', (t) => {
   const repo = repository(t);
-  repo.setVersion('presets-zh', '26.10.14');
+  repo.setVersion('tavily-search', '26.10.14');
   repo.commit();
   assert.throws(() => planReleases({ cwd: repo.cwd, before: repo.before }), /不能倒退/);
   assert.throws(() => planReleases({ cwd: repo.cwd, before: '0'.repeat(40) }), /push.before/);
@@ -102,7 +107,7 @@ test('push 计划：拒绝版本倒退和没有差异基线的首次 push', (t) 
 
 test('强推计划：旧提交不可用时仍测试新提交，且不按版本差异发布', (t) => {
   const repo = repository(t);
-  repo.setVersion('presets-zh', '26.10.16');
+  repo.setVersion('tavily-search', '26.10.16');
   const sha = repo.commit();
   const missing = 'f'.repeat(40);
   assert.deepEqual(planReleases({ cwd: repo.cwd, before: missing, forced: true }), { sha, releases: [] });
@@ -112,24 +117,24 @@ test('强推计划：旧提交不可用时仍测试新提交，且不按版本�
 
 test('手动补发：指定原始 SHA，后续 main 版本不会混入发布', (t) => {
   const repo = repository(t);
-  repo.setVersion('presets-zh', '26.10.16');
+  repo.setVersion('tavily-search', '26.10.16');
   const original = repo.commit();
-  repo.setVersion('presets-zh', '26.10.17');
+  repo.setVersion('tavily-search', '26.10.17');
   repo.commit();
-  assert.deepEqual(planReleases({ cwd: repo.cwd, manual: true, plugin: 'presets-zh', sha: original }), {
-    sha: original, releases: [{ plugin: 'presets-zh', version: '26.10.16' }],
+  assert.deepEqual(planReleases({ cwd: repo.cwd, manual: true, plugin: 'tavily-search', sha: original }), {
+    sha: original, releases: [{ plugin: 'tavily-search', version: '26.10.16' }],
   });
   assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'unknown', sha: original }), /未知插件/);
-  assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'presets-zh', sha: 'main' }), /40 位 SHA/);
+  assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'tavily-search', sha: 'main' }), /40 位 SHA/);
 });
 
 test('手动补发：拒绝 main 之外的提交', (t) => {
   const repo = repository(t);
   git(repo.cwd, 'checkout', '-qb', 'other');
-  repo.setVersion('presets-zh', '26.10.16');
+  repo.setVersion('tavily-search', '26.10.16');
   const unrelated = repo.commit();
   git(repo.cwd, 'checkout', '-q', 'main');
-  assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'presets-zh', sha: unrelated }), /merge-base 失败/);
+  assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'tavily-search', sha: unrelated }), /merge-base 失败/);
 });
 
 test('发布清单：检查入口、图标、补丁、LICENSE，并拒绝测试、凭据和二进制', () => {
@@ -264,60 +269,60 @@ function publishing(t, { existing = false, later = false } = {}) {
     publish: async () => { calls.push('npm'); state.metadata.versions['26.10.15'] = { dist: { integrity: 'sha512-same' } }; },
     log: () => {},
   };
-  return { repo, state, calls, adapters, options: { cwd: repo.cwd, plugin: 'presets-zh', sha } };
+  return { repo, state, calls, adapters, options: { cwd: repo.cwd, plugin: 'tavily-search', sha } };
 }
 
 test('发布说明：按互斥折叠分组输出新增功能、问题修复、其他变更、对比链接与安装命令', () => {
-  const plugin = PLUGINS[1];
+  const plugin = PLUGINS[0];
   const sha1 = '1'.repeat(40);
   const sha2 = '2'.repeat(40);
   const sha3 = '3'.repeat(40);
   const sha4 = '4'.repeat(40);
   const notes = formatReleaseNotes({
-    plugin, version: '26.12.4', previous: 'presets-zh-v26.12.1', summary: '本次更新新增中文预设并修复配置问题。',
+    plugin, version: '26.12.4', previous: 'tavily-search-v26.12.1', summary: '本次更新新增额度查询并修复配置问题。',
     commits: [
-      { sha: sha1, shortSha: '1111111', subject: '功能(presets-zh)：新增中文预设' },
-      { sha: sha2, shortSha: '2222222', subject: '修复(presets-zh)：修正预设命名' },
-      { sha: sha3, shortSha: '3333333', subject: '调整(presets-zh)：优化预设预览' },
+      { sha: sha1, shortSha: '1111111', subject: '功能(tavily-search)：新增额度查询' },
+      { sha: sha2, shortSha: '2222222', subject: '修复(tavily-search)：修正默认配置' },
+      { sha: sha3, shortSha: '3333333', subject: '调整(tavily-search)：优化面板预览' },
       { sha: sha4, shortSha: '4444444', subject: '无前缀说明' },
     ],
   });
   assert.equal(notes, [
-    '## @zhiqiangme/dsh-presets-zh presets-zh-v26.12.4',
+    '## @zhiqiangme/dsh-tavily-search tavily-search-v26.12.4',
     '',
-    '本次更新新增中文预设并修复配置问题。',
+    '本次更新新增额度查询并修复配置问题。',
     '',
-    '<details name="dsh-plugins-presets-zh-v26.12.4" open>',
+    '<details name="dsh-plugins-tavily-search-v26.12.4" open>',
     '<summary><strong>新增功能</strong></summary>',
     '',
-    `- 新增中文预设 ([\`1111111\`](https://github.com/${REPOSITORY}/commit/${sha1}))`,
+    `- 新增额度查询 ([\`1111111\`](https://github.com/${REPOSITORY}/commit/${sha1}))`,
     '',
     '</details>',
     '',
-    '<details name="dsh-plugins-presets-zh-v26.12.4">',
+    '<details name="dsh-plugins-tavily-search-v26.12.4">',
     '<summary><strong>问题修复</strong></summary>',
     '',
-    `- 修正预设命名 ([\`2222222\`](https://github.com/${REPOSITORY}/commit/${sha2}))`,
+    `- 修正默认配置 ([\`2222222\`](https://github.com/${REPOSITORY}/commit/${sha2}))`,
     '',
     '</details>',
     '',
-    '<details name="dsh-plugins-presets-zh-v26.12.4">',
+    '<details name="dsh-plugins-tavily-search-v26.12.4">',
     '<summary><strong>其他变更</strong></summary>',
     '',
-    `- 优化预设预览 ([\`3333333\`](https://github.com/${REPOSITORY}/commit/${sha3}))`,
+    `- 优化面板预览 ([\`3333333\`](https://github.com/${REPOSITORY}/commit/${sha3}))`,
     `- 无前缀说明 ([\`4444444\`](https://github.com/${REPOSITORY}/commit/${sha4}))`,
     '',
     '</details>',
     '',
-    `[完整改动记录（presets-zh-v26.12.1…presets-zh-v26.12.4）](https://github.com/${REPOSITORY}/compare/presets-zh-v26.12.1...presets-zh-v26.12.4)`,
+    `[完整改动记录（tavily-search-v26.12.1…tavily-search-v26.12.4）](https://github.com/${REPOSITORY}/compare/tavily-search-v26.12.1...tavily-search-v26.12.4)`,
     '',
     '## 安装 / 更新',
     '',
-    '- npm：[@zhiqiangme/dsh-presets-zh@26.12.4](https://www.npmjs.com/package/@zhiqiangme/dsh-presets-zh/v/26.12.4)',
+    '- npm：[@zhiqiangme/dsh-tavily-search@26.12.4](https://www.npmjs.com/package/@zhiqiangme/dsh-tavily-search/v/26.12.4)',
     '',
     '```powershell',
-    'dsh plugin --profile desktop add @zhiqiangme/dsh-presets-zh@26.12.4',
-    'dsh plugin --profile desktop update --latest @zhiqiangme/dsh-presets-zh',
+    'dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search@26.12.4',
+    'dsh plugin --profile desktop update --latest @zhiqiangme/dsh-tavily-search',
     '```',
     '',
     '更新后重启 DSH。',
@@ -330,38 +335,38 @@ test('发布说明：按互斥折叠分组输出新增功能、问题修复、�
     commits: [{ sha: sha2, shortSha: '2222222', subject: '修复：处理边界情况' }],
   });
   assert.doesNotMatch(fixOnly, /新增功能|其他变更|完整改动记录| open>/);
-  assert.match(fixOnly, /<details name="dsh-plugins-presets-zh-v26\.12\.5">\n<summary><strong>问题修复<\/strong><\/summary>/);
+  assert.match(fixOnly, /<details name="dsh-plugins-tavily-search-v26\.12\.5">\n<summary><strong>问题修复<\/strong><\/summary>/);
   assert.match(fixOnly, /- 处理边界情况 \(\[`2222222`\]/);
 });
 
 test('发布说明：从 Git 基线标签取提交并保留发布提交摘要', (t) => {
   const repo = repository(t);
-  git(repo.cwd, 'tag', 'presets-zh-v26.10.15', repo.before);
-  writeFileSync(join(repo.cwd, 'dsh-presets-zh', 'a.js'), 'export const a = 1;\n');
-  const featSha = repo.commit('功能(presets-zh)：支持新选项');
-  writeFileSync(join(repo.cwd, 'dsh-presets-zh', 'b.js'), 'export const b = 2;\n');
-  const fixSha = repo.commit('修复(presets-zh)：修复边界错误');
-  repo.setVersion('presets-zh', '26.10.16');
+  git(repo.cwd, 'tag', 'tavily-search-v26.10.15', repo.before);
+  writeFileSync(join(repo.cwd, 'dsh-tavily-search', 'a.js'), 'export const a = 1;\n');
+  const featSha = repo.commit('功能(tavily-search)：支持新选项');
+  writeFileSync(join(repo.cwd, 'dsh-tavily-search', 'b.js'), 'export const b = 2;\n');
+  const fixSha = repo.commit('修复(tavily-search)：修复边界错误');
+  repo.setVersion('tavily-search', '26.10.16');
   git(repo.cwd, 'add', '.');
-  git(repo.cwd, 'commit', '-qm', '发布(presets-zh)：版本升级到 26.10.16', '-m', '本版加入新选项并修复边界错误。');
+  git(repo.cwd, 'commit', '-qm', '发布(tavily-search)：版本升级到 26.10.16', '-m', '本版加入新选项并修复边界错误。');
   const relSha = git(repo.cwd, 'rev-parse', 'HEAD');
-  const notes = releaseNotes(repo.cwd, PLUGINS[1], '26.10.16', relSha);
-  assert.match(notes, /^## @zhiqiangme\/dsh-presets-zh presets-zh-v26\.10\.16\n\n本版加入新选项并修复边界错误。\n\n/);
-  assert.match(notes, new RegExp(`<details name="dsh-plugins-presets-zh-v26\\.10\\.16" open>\\n<summary><strong>新增功能</strong></summary>\\n\\n- 支持新选项 \\(\\[\\\`${featSha.slice(0, 7)}\\\`\\]\\(https://github\\.com/${REPOSITORY}/commit/${featSha}\\)\\)`));
-  assert.match(notes, new RegExp(`<details name="dsh-plugins-presets-zh-v26\\.10\\.16">\\n<summary><strong>问题修复</strong></summary>\\n\\n- 修复边界错误 \\(\\[\\\`${fixSha.slice(0, 7)}\\\`\\]\\(https://github\\.com/${REPOSITORY}/commit/${fixSha}\\)\\)`));
-  assert.match(notes, new RegExp(`\\[完整改动记录（presets-zh-v26\\.10\\.15…presets-zh-v26\\.10\\.16）\\]\\(https://github\\.com/${REPOSITORY}/compare/presets-zh-v26\\.10\\.15\\.\\.\\.presets-zh-v26\\.10\\.16\\)`));
+  const notes = releaseNotes(repo.cwd, PLUGINS[0], '26.10.16', relSha);
+  assert.match(notes, /^## @zhiqiangme\/dsh-tavily-search tavily-search-v26\.10\.16\n\n本版加入新选项并修复边界错误。\n\n/);
+  assert.match(notes, new RegExp(`<details name="dsh-plugins-tavily-search-v26\\.10\\.16" open>\\n<summary><strong>新增功能</strong></summary>\\n\\n- 支持新选项 \\(\\[\\\`${featSha.slice(0, 7)}\\\`\\]\\(https://github\\.com/${REPOSITORY}/commit/${featSha}\\)\\)`));
+  assert.match(notes, new RegExp(`<details name="dsh-plugins-tavily-search-v26\\.10\\.16">\\n<summary><strong>问题修复</strong></summary>\\n\\n- 修复边界错误 \\(\\[\\\`${fixSha.slice(0, 7)}\\\`\\]\\(https://github\\.com/${REPOSITORY}/commit/${fixSha}\\)\\)`));
+  assert.match(notes, new RegExp(`\\[完整改动记录（tavily-search-v26\\.10\\.15…tavily-search-v26\\.10\\.16）\\]\\(https://github\\.com/${REPOSITORY}/compare/tavily-search-v26\\.10\\.15\\.\\.\\.tavily-search-v26\\.10\\.16\\)`));
   assert.doesNotMatch(notes, /初始版本/, '只包含上个标签之后的提交');
 });
 
 test('发布顺序：先锁定 tag，再发 npm，核对成功后创建 Release', async (t) => {
   const context = publishing(t);
   const result = await publishRelease(context.options, context.adapters);
-  assert.equal(result.tag, 'presets-zh-v26.10.15');
+  assert.equal(result.tag, 'tavily-search-v26.10.15');
   assert.equal(result.alreadyPublished, false);
   assert.deepEqual(context.calls, ['pack', 'tag', 'npm', 'release', 'cleanup']);
-  assert.match(context.state.release.body, /^## @zhiqiangme\/dsh-presets-zh presets-zh-v26\.10\.15\n/);
-  assert.match(context.state.release.body, /<details name="dsh-plugins-presets-zh-v26\.10\.15">/);
-  assert.match(context.state.release.body, /dsh plugin --profile desktop add @zhiqiangme\/dsh-presets-zh@26\.10\.15/);
+  assert.match(context.state.release.body, /^## @zhiqiangme\/dsh-tavily-search tavily-search-v26\.10\.15\n/);
+  assert.match(context.state.release.body, /<details name="dsh-plugins-tavily-search-v26\.10\.15">/);
+  assert.match(context.state.release.body, /dsh plugin --profile desktop add @zhiqiangme\/dsh-tavily-search@26\.10\.15/);
   assert.equal(context.state.release.draft, false);
   assert.equal(context.state.release.make_latest, 'true');
   assert.equal(result.draft, false);
