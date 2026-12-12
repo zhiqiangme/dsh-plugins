@@ -11,6 +11,7 @@
  *     不支持时自动省略并记录日志，避免因切换模型后残留旧思考强度导致审查失败。
  */
 
+import { DEFAULT_TIMEOUT_MS } from './config.js';
 import { allowDecisionStream, reviewScopeDecision } from './review-scope.js';
 
 export const REVIEW_POLICY_PREFIX = 'REVIEW_POLICY\n';
@@ -140,29 +141,21 @@ export function parseStrictDecision(text) {
 /**
  * 为审查流附加总时长上限；超时后调用 onTimeout 中止底层请求并输出标准错误结束块。
  */
-export async function* withReviewDeadline(stream, timeoutMs, onTimeout) {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    yield* stream;
-    return;
-  }
+export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSignal) {
+  callerSignal?.throwIfAborted();
   const iterator = stream[Symbol.asyncIterator]();
-  let timer;
-  const expired = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
-  });
-  let finished = false;
+  const { promise: interrupted, resolve, reject } = Promise.withResolvers();
+  const cancel = () => reject(callerSignal.reason);
+  callerSignal?.addEventListener('abort', cancel, { once: true });
+  const timer = Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? setTimeout(resolve, timeoutMs, TIMED_OUT)
+    : undefined;
   let done = false;
   try {
     while (true) {
-      const step = finished ? await iterator.next() : await Promise.race([iterator.next(), expired]);
+      const step = await Promise.race([iterator.next(), interrupted]);
       if (step === TIMED_OUT) {
-        try {
-          onTimeout?.();
-        } catch {
-          /* 中止失败不影响发出超时结束块 */
-        }
-        Promise.resolve().then(() => iterator.return?.()).catch(() => {});
-        done = true;
+        onTimeout?.();
         yield {
           type: 'finish',
           reason: {
@@ -179,15 +172,14 @@ export async function* withReviewDeadline(stream, timeoutMs, onTimeout) {
         done = true;
         return;
       }
-      if (step.value?.type === 'finish') {
-        finished = true;
-        clearTimeout(timer);
-      }
       yield step.value;
+      // DSH 收到失败结束块就终止读取，无需等待可能卡住的流清理。
+      if (step.value?.type === 'finish' && step.value.reason?.kind !== 'stop') return;
     }
   } finally {
     clearTimeout(timer);
-    if (!done) await iterator.return?.();
+    callerSignal?.removeEventListener('abort', cancel);
+    if (!done) Promise.resolve().then(() => iterator.return?.()).catch(() => {});
   }
 }
 
@@ -220,57 +212,45 @@ async function resolveEffectiveReasoningEffort({ resolveModelInfo, provider, mod
   }
 }
 
-/** 观测单次审查流并记录最近一次审查摘要，绝不改动流内容。 */
-async function* observeReviewStream(stream, meta, onRecord) {
-  const started = Date.now();
-  let text = '';
-  let finishReason;
+/** 按宿主的块顺序校验结果。已闭合的块以 block-end 为准，避免将增量和完整文本重复拼接。 */
+function reviewResult(chunks) {
+  const finish = chunks.at(-1);
+  if (finish?.type !== 'finish') return { outcome: 'invalid', reason: '审查流缺少结束标记' };
+  const { kind, failure } = finish.reason ?? {};
+  if (kind === 'aborted') return { outcome: 'aborted', reason: failure?.message };
+  if (kind !== 'stop') {
+    const outcome = failure?.code === REVIEWER_TIMEOUT_CODE ? 'timeout' : 'error';
+    return { outcome, reason: failure?.message ?? kind };
+  }
+
+  const blocks = new Map();
+  for (const chunk of chunks) {
+    if (chunk.type === 'usage') continue;
+    if (chunk.type === 'finish') break;
+    const block = blocks.get(chunk.index);
+    if (block?.closed) continue;
+    if (chunk.type === 'block-end') {
+      blocks.set(chunk.index, { type: chunk.block.type, text: chunk.block.text, closed: true });
+    } else if (chunk.type === 'block-start') {
+      if (!block) blocks.set(chunk.index, { type: chunk.blockType, text: '' });
+    } else if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
+      const partial = block ?? { type: chunk.type === 'text-delta' ? 'text' : 'reasoning', text: '' };
+      if (chunk.type === 'text-delta') partial.text += chunk.text;
+      blocks.set(chunk.index, partial);
+    } else {
+      return { outcome: 'invalid', reason: '审查流包含非文本或推理内容' };
+    }
+  }
+  const ordered = [...blocks.values()];
+  const final = ordered.pop();
+  if (final?.type !== 'text' || ordered.some((block) => block.type !== 'reasoning')) {
+    return { outcome: 'invalid', reason: '审查模型须返回一个文本块' };
+  }
   try {
-    for await (const chunk of stream) {
-      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
-        text += chunk.text;
-      } else if (chunk?.type === 'block-end' && chunk.block?.type === 'text' && typeof chunk.block.text === 'string' && text === '') {
-        text = chunk.block.text;
-      } else if (chunk?.type === 'finish') {
-        finishReason = chunk.reason;
-      }
-      yield chunk;
-    }
-  } finally {
-    if (typeof onRecord === 'function') {
-      const elapsedMs = Date.now() - started;
-      let outcome = 'unknown';
-      let risk;
-      let reason;
-      if (finishReason?.kind === 'stop') {
-        try {
-          const parsed = parseStrictDecision(text);
-          outcome = parsed.decision;
-          risk = parsed.risk;
-          reason = parsed.reason;
-        } catch (error) {
-          outcome = 'invalid';
-          reason = error instanceof Error ? error.message : String(error);
-        }
-      } else if (finishReason?.kind === 'error') {
-        outcome = finishReason.failure?.code === REVIEWER_TIMEOUT_CODE ? 'timeout' : 'error';
-        reason = finishReason.failure?.message;
-      } else if (finishReason?.kind === 'aborted') {
-        outcome = 'aborted';
-        reason = finishReason.failure?.message;
-      }
-      onRecord({
-        at: new Date().toISOString(),
-        provider: meta.provider,
-        model: meta.model,
-        ...(meta.reasoningEffort ? { reasoningEffort: meta.reasoningEffort } : {}),
-        customModel: meta.customModel,
-        elapsedMs,
-        outcome,
-        ...(risk ? { risk } : {}),
-        ...(reason ? { reason } : {}),
-      });
-    }
+    const { decision, risk, reason } = parseStrictDecision(final.text);
+    return { outcome: decision, risk, ...(reason ? { reason } : {}) };
+  } catch (error) {
+    return { outcome: 'invalid', reason: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -316,65 +296,86 @@ export function routeReview(options, settings, deps) {
   const system = settings.chineseReason === false
     ? options.system
     : withChineseReasonPolicy(options.system);
-  const timeoutMs = Number(settings.reviewTimeoutMs ?? 0);
+  const timeoutMs = Number(settings.reviewTimeoutMs ?? DEFAULT_TIMEOUT_MS);
   const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
   const requestedEffort = useCustom ? String(settings.reasoningEffort ?? '').trim() : '';
 
   const sameRoute = options.provider === targetProvider
     && options.model === targetModel
     && !requestedEffort;
-  const changed = !sameRoute || system !== options.system || hasTimeout;
 
-  // 什么都无需改写时直接放行，只做零副作用观测；否则构造新请求并重入 dispatch。
-  if (!changed) {
-    return undefined;
-  }
-
+  // 即使跟随主模型且不限时，也要接管审查流。只重发模型请求，绝不重入工具执行链。
   return (async function* routedReviewStream() {
-    const deadline = hasTimeout ? new AbortController() : undefined;
-    const signal = combineSignals(options.signal, deadline?.signal);
-    const effectiveEffort = requestedEffort
-      ? await resolveEffectiveReasoningEffort({
-        resolveModelInfo: deps.resolveModelInfo,
+    const started = Date.now();
+    let effectiveEffort;
+    async function* request(signal) {
+      effectiveEffort = requestedEffort
+        ? await resolveEffectiveReasoningEffort({
+          resolveModelInfo: deps.resolveModelInfo,
+          provider: targetProvider,
+          model: targetModel,
+          reasoningEffort: requestedEffort,
+          signal,
+          logger: deps.logger,
+        })
+        : undefined;
+      signal?.throwIfAborted();
+      const next = {
+        ...options,
         provider: targetProvider,
         model: targetModel,
-        reasoningEffort: requestedEffort,
-        signal,
-        logger: deps.logger,
-      })
-      : undefined;
-
-    const next = {
-      ...options,
-      provider: targetProvider,
-      model: targetModel,
-      ...(system === options.system ? {} : { system }),
-      ...(signal === undefined ? {} : { signal }),
-    };
-    if (effectiveEffort) {
-      next.reasoningEffort = effectiveEffort;
-    } else if (!sameRoute) {
-      // 切换到不同模型时，确保不携带可能属于主模型的思考强度。
-      delete next.reasoningEffort;
+        ...(system === options.system ? {} : { system }),
+        ...(signal === undefined ? {} : { signal }),
+      };
+      if (effectiveEffort) next.reasoningEffort = effectiveEffort;
+      else if (!sameRoute) delete next.reasoningEffort;
+      rewrittenRequests.add(next);
+      yield* deps.dispatch(next);
     }
 
-    rewrittenRequests.add(next);
-    const rawStream = deps.dispatch(next);
-    const bounded = withReviewDeadline(
-      rawStream,
-      timeoutMs,
-      () => deadline?.abort(new Error('dsh-auto-review: reviewer timed out')),
-    );
-    yield* observeReviewStream(
-      bounded,
-      {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const deadline = hasTimeout ? new AbortController() : undefined;
+      const signal = combineSignals(options.signal, deadline?.signal);
+      // 宿主只接受一个审查结果，先隔离本次流，防止半截 JSON 或失败结束块污染重试。
+      const chunks = [];
+      let result;
+      let thrown;
+      try {
+        const stream = withReviewDeadline(
+          request(signal), timeoutMs,
+          () => deadline?.abort(new Error('dsh-auto-review: reviewer timed out')),
+          options.signal,
+        );
+        for await (const chunk of stream) {
+          if (chunks.at(-1)?.type === 'finish') throw new Error('审查流结束后仍有数据');
+          chunks.push(chunk);
+        }
+        options.signal?.throwIfAborted();
+        result = reviewResult(chunks);
+      } catch (error) {
+        thrown = error instanceof Error ? error : new Error(String(error));
+        result = {
+          outcome: options.signal?.aborted || error?.name === 'AbortError' ? 'aborted' : 'error',
+          reason: thrown.message,
+        };
+      }
+      if (attempt === 1 && ['timeout', 'error', 'invalid'].includes(result.outcome)) {
+        deps.logger?.warn?.(`[dsh-auto-review] 首次审查失败（${result.outcome}），自动重试一次`);
+        continue;
+      }
+      deps.onRecord?.({
+        at: new Date().toISOString(),
         provider: targetProvider,
         model: targetModel,
-        reasoningEffort: effectiveEffort,
+        ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
         customModel: useCustom,
-      },
-      deps.onRecord,
-    );
+        elapsedMs: Date.now() - started,
+        ...result,
+      });
+      if (thrown !== undefined) throw thrown;
+      yield* chunks;
+      return;
+    }
   })();
 }
 

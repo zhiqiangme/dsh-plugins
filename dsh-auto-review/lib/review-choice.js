@@ -306,6 +306,7 @@ export function createReviewChoiceListener(deps) {
       }
 
       const signal = exec.signal instanceof AbortSignal ? exec.signal : undefined;
+      if (signal?.aborted) return gate;
       const answer = await questions.ask(buildReviewQuestion(exec, gate, signal, language));
       if (signal?.aborted) return gate;
       if (resolveChoice(answer, allowOnceLabel(language)) === 'allow') return { kind: 'allow' };

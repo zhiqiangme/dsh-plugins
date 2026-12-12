@@ -37,6 +37,7 @@ class MockLlm extends Service {
   stream(options) {
     return this.ctx.waterfall(this, 'llm/stream', options, async function* () {
       this.received.push(options);
+      if (this.respond) return yield* this.respond(options);
       const body = JSON.stringify({ risk: 'low', decision: 'allow' });
       yield { type: 'block-start', index: 0, blockType: 'text' };
       yield { type: 'text-delta', index: 0, text: body };
@@ -132,4 +133,57 @@ test('完整插件集成：真实 Cordis 中同时验证自动表单关闭、默
   const afterSession = { id: 's-after', header: { id: 's-after' }, snapshotEvents: () => [] };
   await root.serial('agent/created', { agent: { id: 's-after', session: afterSession }, source: 'startup' });
   assert.equal(afterSession.preset, undefined);
+});
+
+test('Cordis 中只重发审查请求，恢复成功不提问，连续失败只提问一次，取消后不提问', async (t) => {
+  const root = new Context();
+  const trace = [];
+  let llm;
+  class Questions extends Service {
+    constructor(ctx) { super(ctx, 'userQuestions'); }
+    async ask() {
+      trace.push('ask');
+      return { answers: [] };
+    }
+  }
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      llm = new MockLlm(ctx);
+      new Questions(ctx);
+    },
+  });
+  const fiber = root.plugin(plugin, { chineseReason: false, reviewTimeoutMs: 0 });
+  await fiber;
+  t.after(() => fiber.dispose());
+
+  for (const scenario of ['recover', 'fail', 'cancel']) {
+    trace.length = 0;
+    const caller = new AbortController();
+    llm.respond = async function* () {
+      trace.push('review');
+      if (scenario === 'cancel') caller.abort();
+      if (scenario === 'fail' || trace.length === 2) throw new Error('unavailable');
+      yield { type: 'text-delta', index: 0, text: '{"risk":"low","decision":"allow"}' };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    };
+    const exec = { name: 'read', agent: {}, signal: caller.signal };
+    const result = await root.waterfall('tools/pre-execute', exec, async () => {
+      trace.push('gate');
+      // 模拟内置 auto-review 把审查流异常转为 AUTO_REVIEW_FAILED。
+      try {
+        const stream = llm.stream({ provider: 'p', model: 'm', purpose: 'auto-review', signal: caller.signal });
+        for await (const _chunk of stream) { /* drain */ }
+        return { kind: 'allow' };
+      } catch (error) {
+        return { kind: 'deny', info: { code: 'AUTO_REVIEW_FAILED', reason: error.message } };
+      }
+    });
+    assert.equal(result.kind, scenario === 'recover' ? 'allow' : 'deny');
+    assert.deepEqual(trace, {
+      recover: ['gate', 'review', 'review'],
+      fail: ['gate', 'review', 'review', 'ask'],
+      cancel: ['gate', 'review'],
+    }[scenario]);
+  }
 });

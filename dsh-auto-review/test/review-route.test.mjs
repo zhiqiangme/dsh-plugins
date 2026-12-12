@@ -210,6 +210,100 @@ test('审查超时中止底层请求并发出 REVIEWER_TIMEOUT 结束块', async
   assert.equal(chunks[0].reason.failure.code, REVIEWER_TIMEOUT_CODE);
 });
 
+test('首轮异常只重发一次审查，宿主只收到重试的完整结果，不混入首轮内容', async () => {
+  const allow = '{"risk":"low","decision":"allow"}';
+  const partial = { type: 'text-delta', index: 0, text: '{"risk":' };
+  const stop = { type: 'finish', reason: { kind: 'stop' } };
+  const error = { type: 'finish', reason: { kind: 'error', failure: { code: 'BUSY' } } };
+  for (const first of [
+    () => { throw new Error('offline'); },
+    async function* () { yield partial; throw new Error('disconnected'); },
+    () => chunksOf([partial, error]),
+    () => chunksOf([partial]),
+    () => decisionChunks('not JSON'),
+    () => decisionChunks('{"risk":"high","decision":"allow"}'),
+    () => chunksOf([partial, { type: 'text-delta', index: 1, text: '"low","decision":"allow"}' }, stop]),
+    () => chunksOf([stop, partial]),
+  ]) {
+    const sent = [];
+    const records = [];
+    const settings = { chineseReason: false, reviewTimeoutMs: 0 };
+    const chunks = await collect(routeReview(frozenReviewOptions(), settings, {
+      dispatch(req) {
+        sent.push(req);
+        assert.equal(routeReview(req, settings, {}), undefined);
+        return sent.length === 1 ? first() : decisionChunks(allow);
+      },
+      onRecord: (r) => records.push(r),
+    }));
+    assert.equal(sent.length, 2);
+    assert.notEqual(sent[0], sent[1]);
+    assert.deepEqual(sent[0], sent[1]);
+    assert.deepEqual(chunks, await collect(decisionChunks(allow)));
+    assert.deepEqual(records.map((r) => r.outcome), ['allow']);
+  }
+});
+
+test('推理块之后的明确拒绝按最终文本判定，不重试', async () => {
+  const denial = '{"risk":"high","decision":"deny","reason":"需授权"}';
+  let sent = 0;
+  const records = [];
+  await collect(routeReview(frozenReviewOptions(), {}, {
+    dispatch() {
+      sent++;
+      return chunksOf([
+        { type: 'reasoning-delta', index: 0, text: 'reasoning' },
+        { type: 'text-delta', index: 1, text: '{"risk":' },
+        { type: 'block-end', index: 1, block: { type: 'text', text: denial } },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ]);
+    },
+    onRecord: (r) => records.push(r),
+  }));
+  assert.equal(sent, 1);
+  assert.equal(records[0].outcome, 'deny');
+  assert.equal(records[0].reason, '需授权');
+});
+
+test('每次审查独立计时，首次超时后新请求可成功，两次超时只返回最后一次错误', async () => {
+  for (const recover of [true, false]) {
+    const signals = [];
+    const records = [];
+    const caller = new AbortController();
+    const chunks = await collect(routeReview(frozenReviewOptions({ signal: caller.signal }), { reviewTimeoutMs: 15 }, {
+      async *dispatch({ signal }) {
+        signals.push(signal);
+        if (signals.length === 2 && recover) {
+          yield* decisionChunks('{"risk":"medium","decision":"allow"}');
+        } else {
+          yield { type: 'text-delta', index: 0, text: 'partial' };
+          await new Promise(() => {});
+        }
+      },
+      onRecord: (r) => records.push(r),
+    }));
+    assert.deepEqual(signals.map((s) => s.aborted), [true, !recover]);
+    assert.equal(caller.signal.aborted, false);
+    assert.deepEqual(records.map((r) => r.outcome), [recover ? 'allow' : 'timeout']);
+    assert.equal(chunks.filter((c) => c.type === 'finish').length, 1);
+    assert.equal(chunks.at(-1).reason.failure?.code, recover ? undefined : REVIEWER_TIMEOUT_CODE);
+  }
+});
+
+test('用户取消时即使不限时且适配器未响应也能结束，不发第二次请求', { timeout: 1000 }, async () => {
+  const caller = new AbortController();
+  let calls = 0;
+  const stream = routeReview(frozenReviewOptions({ signal: caller.signal }), { reviewTimeoutMs: 0 }, {
+    async *dispatch() {
+      calls++;
+      caller.abort();
+      await new Promise(() => {});
+    },
+  });
+  await assert.rejects(collect(stream), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
 test('parseStrictDecision 严格核对 DSH 允许的 6 种 JSON 形态', () => {
   assert.deepEqual(parseStrictDecision('{"risk":"low","decision":"allow"}'), { risk: 'low', decision: 'allow' });
   assert.deepEqual(parseStrictDecision('{"risk":"medium","decision":"allow"}'), { risk: 'medium', decision: 'allow' });
