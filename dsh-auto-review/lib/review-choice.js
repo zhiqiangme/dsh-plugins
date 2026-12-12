@@ -145,10 +145,6 @@ function fence(text, lang = '') {
   return `${ticks}${lang}\n${text}\n${ticks}`;
 }
 
-function quote(text) {
-  return text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
-}
-
 function stringify(value) {
   try {
     const rendered = JSON.stringify(value, null, 2);
@@ -172,19 +168,20 @@ export function describeArguments(args, language) {
     try {
       value = JSON.parse(trimmed);
     } catch {
-      return { command: fence(args) };
+      return { command: fence(args), rawCommand: args };
     }
-    if (!value || typeof value !== 'object') return { command: fence(args) };
+    if (!value || typeof value !== 'object') return { command: fence(args), rawCommand: args };
   }
   if (value === undefined || value === null) return {};
-  if (typeof value !== 'object') return { command: fence(String(value)) };
+  if (typeof value !== 'object') return { command: fence(String(value)), rawCommand: String(value) };
 
   const parts = {};
   let rest = value;
   if (!Array.isArray(value)) {
     const key = COMMAND_KEYS.find((name) => typeof value[name] === 'string' && value[name] !== '');
     if (key !== undefined) {
-      parts.command = fence(value[key], 'sh');
+      parts.rawCommand = value[key];
+      parts.command = fence(parts.rawCommand, 'sh');
       rest = { ...value };
       delete rest[key];
     }
@@ -204,20 +201,27 @@ function cardCopy(language) {
         : language === CARD_LANGUAGE_EN
           ? `Run tool "${name}" anyway?`
           : `Run tool "${name}" anyway? / 仍要执行工具 "${name}" 吗？`,
-    headlineFailed: pick('The reviewer model did not answer (error or timeout).', '审查模型没有响应（出错或超时）。'),
-    headlineDenied: pick('The reviewer model blocked this tool call.', '审查模型拒绝了此工具调用。'),
-    tool: pick('Tool', '工具'),
+    timedOut: pick('Timed out', '审查超时'),
+    timeoutReason: (seconds) => pick(`No review result within ${seconds} s.`, `审查模型在 ${seconds} 秒内未返回结果。`),
+    omitted: pick('[see details]', '【见指令详情】'),
+    failed: pick('Review failed', '审查失败'),
+    denied: pick('Blocked', '审查拒绝'),
     command: pick('Command', '命令'),
     arguments: pick('Arguments', '参数'),
-    reason: pick('Reason', '原因'),
-    noReason: pick('(no reason given)', '（未给出原因）'),
-    allowWarning: pick(
-      'Allowing runs this one call now with full access; nothing else is approved.',
-      '放行只执行这一次调用，不会放行其他调用。',
-    ),
+    reason: (text) => language === CARD_LANGUAGE_ZH ? `原因：${text}` : `${pick('Reason', '原因')}: ${text}`,
+    noReason: pick('No reason given.', '未给出具体原因。'),
     keepDeniedDetail: pick('Do not run it; the agent sees the original denial.', '不执行，代理收到原拒绝结果。'),
     allowOnceDetail: pick('Run this call once, overriding the reviewer.', '越过审查，只执行这一次。'),
   };
+}
+
+// 宿主的 question 用纯文本显示，长文本自带独立展开按钮。审查模型有时会把原命令
+// 复述在原因中，移除代码块及原样回显的命令，避免在折叠区外再次展示指令。
+function visibleReason(raw, rawCommand, copy, language) {
+  let text = collapseReason(raw, language).replace(REASON_WRAPPER_RE, '').replace(/```[\s\S]*?```/g, copy.omitted);
+  const original = rawCommand?.replace(/\r\n/g, '\n').trim();
+  if (original) text = text.replaceAll(original, copy.omitted);
+  return foldReason(text, MAX_REASON_CHARS, language) || copy.noReason;
 }
 
 export function buildReviewQuestion(exec, gate, signal, language) {
@@ -225,32 +229,26 @@ export function buildReviewQuestion(exec, gate, signal, language) {
   const name = typeof exec?.name === 'string' ? exec.name : 'unknown';
   const copy = cardCopy(language);
   const raw = denialReason(gate, language);
-  const note = foldReason(raw, MAX_REASON_CHARS, language);
   const args = exec?.arguments ?? exec?.args ?? exec?.input;
-  const { command, rest } = describeArguments(args, language);
-  const headline = kind === 'failed' ? copy.headlineFailed : copy.headlineDenied;
+  const { command, rawCommand, rest } = describeArguments(args, language);
+  // 工具名和审查状态留在宿主的标题区，收起详情时也能分辨超时和明确拒绝。
+  const timedOut = kind === 'failed' && /\bREVIEWER_TIMEOUT\b/.test(raw);
+  const status = timedOut ? copy.timedOut : kind === 'failed' ? copy.failed : copy.denied;
+  const timeout = timedOut && raw.match(/reviewer did not finish within (\d+) ms/i);
+  const reason = timeout ? copy.timeoutReason(Number(timeout[1]) / 1000) : visibleReason(raw, rawCommand, copy, language);
 
   const detail = [
-    headline,
-    '',
-    `**${copy.tool}:** \`${name.replace(/`/g, "'")}\``,
-    '',
     ...(command === undefined ? [] : [`**${copy.command}:**`, '', command, '']),
     ...(rest === undefined ? [] : [`**${copy.arguments}:**`, '', rest, '']),
-    `**${copy.reason}:**`,
-    '',
-    quote(note || copy.noReason),
-    '',
-    copy.allowWarning,
-  ].join('\n');
+  ].join('\n').trimEnd();
 
   return {
     questions: [
       {
         id: REVIEW_CHOICE_QUESTION_ID,
-        header: 'Auto review',
-        question: copy.question(name),
-        detail,
+        header: `Auto review · ${status}`,
+        question: `${copy.question(name)}\n${copy.reason(reason)}`,
+        ...(detail ? { detail } : {}),
         options: [
           { label: keepDeniedLabel(language), description: copy.keepDeniedDetail },
           { label: allowOnceLabel(language), description: copy.allowOnceDetail },

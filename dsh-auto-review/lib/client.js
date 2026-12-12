@@ -77,6 +77,13 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
+.dsm-ar-review-toggle{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;margin:6px 24px 0;padding:4px 0;background:transparent;color:var(--dsw-alias-state-business-primary,#5686fe);font:inherit;font-size:13px;line-height:20px;border:0;cursor:pointer}
+.dsm-ar-review-toggle::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 3px}
+.dsm-ar-review-toggle[aria-expanded="true"]::before{transform:rotate(45deg) translateY(-2px)}
+.dsm-ar-review-toggle[aria-expanded="false"] + [data-dsm-ar-detail]{display:none}
+.dsm-ar-review-toggle:hover{text-decoration:underline}
+[data-question-scroll] > div:has(+ .dsm-ar-review-toggle) > h2{font-size:14px;font-weight:400;color:var(--dsw-alias-label-secondary,inherit)}
+[data-question-scroll] > div:has(+ .dsm-ar-review-toggle) > h2::first-line{font-size:16px;font-weight:500;color:var(--dsw-alias-label-primary,inherit)}
 [data-plugin-detail="@zhiqiangme/dsh-auto-review"] section[data-plugin-config]{order:-1}
 .dsm-ar-card,.dsm-ar-picker-menu{--dsm-ar-accent:var(--dsw-alias-state-business-primary,#5686fe);--dsm-ar-text:var(--dsw-alias-label-primary,#e6e6e6);--dsm-ar-muted:var(--dsw-alias-label-secondary,#c6c9d0);--dsm-ar-faint:var(--dsw-alias-label-tertiary,#999);--dsm-ar-line:var(--dsw-alias-border-l2,#36373b);--dsm-ar-line-soft:var(--dsw-alias-border-l1,#ffffff0f);--dsm-ar-line-strong:var(--dsw-alias-border-l3,#4b4d54);--dsm-ar-surface:var(--dsw-alias-bg-layer-2,#25262b);--dsm-ar-base:var(--dsw-alias-bg-base,#1b1c20);--dsm-ar-raised:var(--dsw-alias-button-elevated-fill,var(--dsw-alias-bg-layer-3,#34363e));--dsm-ar-fill:var(--dsw-alias-interactive-bg-hover,#ffffff12);--dsm-ar-hover:var(--dsw-alias-interactive-bg-hover,#ffffff14);--dsm-ar-hover-strong:var(--dsw-alias-interactive-bg-active,#ffffff1f);--dsm-ar-ok:var(--dsw-alias-state-success-primary,#3fb950);--dsm-ar-warn:var(--dsw-alias-state-warn-primary,#f59e0b);--dsm-ar-error:var(--dsw-alias-state-error-primary,#d92d20);--dsm-ar-ease:cubic-bezier(.2,.8,.2,1);--dsm-ar-spring:cubic-bezier(.34,1.56,.64,1);box-sizing:border-box;color:var(--dsm-ar-text);font-size:13px;line-height:1.55}
 .dsm-ar-card{min-width:0;border:1px solid var(--dsm-ar-line);border-radius:12px;background:var(--dsm-ar-surface)}
@@ -246,6 +253,8 @@ window.__ModuleLoader__.load({
 
     // 所有字典值必须是字符串（DSH 的 t(key, params) 仅支持 `{name}` 占位符插值）。
     const zh = {
+      showReviewDetails: '查看指令和参数',
+      hideReviewDetails: '收起指令和参数',
       title: '自动审查增强',
       description: '为 DSH 内置「自动审查」图形化切换审查模型、设为新会话默认模式，并支持敏感过滤与拒绝询问。',
       summary: '图形化配置自动审查模型，并将新会话默认模式设为自动审查。',
@@ -377,6 +386,8 @@ window.__ModuleLoader__.load({
     };
 
     const en = {
+      showReviewDetails: 'Show command and arguments',
+      hideReviewDetails: 'Hide command and arguments',
       title: 'Auto Review Enhanced',
       description: 'Configure a dedicated Auto review model in GUI, default new sessions to Auto review, and customize scope and block prompts.',
       summary: 'Pick a dedicated Auto review model and set Auto review as the default mode for new sessions.',
@@ -506,6 +517,56 @@ window.__ModuleLoader__.load({
       updateInstalling: 'Installing new version…',
       updateRestoring: 'Restoring previous version…',
     };
+
+    // DSH 0.3 的提问面板没有 detail 插槽，Markdown 也不渲染 HTML 折叠标签。
+    // 只增强本插件的单选卡片，保留宿主管理的 Markdown、复制按钮和决策控件。
+    function installReviewDetails(t) {
+      if (typeof MutationObserver === 'undefined' || !document.body) return () => {};
+      const selector = '[data-question-scroll]';
+      const attach = (body) => {
+        const header = body.previousElementSibling;
+        if (header?.tagName !== 'HEADER' || !header.textContent.trim().startsWith('Auto review · ')) return;
+        const title = body.querySelector(':scope > div > h2[id]');
+        const detail = title?.parentElement.nextElementSibling;
+        const options = detail?.nextElementSibling;
+        if (!options?.matches('[role="radiogroup"]') || options.querySelectorAll('[data-option-row]').length !== 2) return;
+        if (detail.id || detail.hasAttribute('data-dsm-ar-detail')) return;
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'dsm-ar-review-toggle';
+        detail.id = `${title.id}-review-details`;
+        detail.setAttribute('data-dsm-ar-detail', '');
+        button.setAttribute('aria-controls', detail.id);
+        const setExpanded = (open) => {
+          button.setAttribute('aria-expanded', String(open));
+          button.textContent = t(open ? 'hideReviewDetails' : 'showReviewDetails');
+        };
+        setExpanded(false);
+        button.addEventListener('click', () => setExpanded(button.getAttribute('aria-expanded') !== 'true'));
+        detail.before(button);
+      };
+      // 提问可以在切换会话、最小化后重新挂载。只检查新插入的子树，避免每次流式输出都扫描整页。
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            if (node.matches(selector)) attach(node);
+            else node.querySelectorAll(selector).forEach(attach);
+          }
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      document.querySelectorAll(selector).forEach(attach);
+      return () => {
+        observer.disconnect();
+        document.querySelectorAll('.dsm-ar-review-toggle').forEach((button) => button.remove());
+        document.querySelectorAll('[data-dsm-ar-detail]').forEach((detail) => {
+          detail.removeAttribute('data-dsm-ar-detail');
+          detail.removeAttribute('id');
+        });
+      };
+    }
 
     function ensureStyle() {
       if (typeof document === 'undefined') return;
@@ -2061,6 +2122,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(namespace, { zh, en }), `${name}: locale`);
       const t = ctx.locale.bind(namespace);
       ensureStyle();
+      ctx.effect(() => installReviewDetails(t), `${name}: review details`);
 
       const form = ctx.configForms.get(ENTRY_ID);
 

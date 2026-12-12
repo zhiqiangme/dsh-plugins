@@ -66,7 +66,8 @@ test('onBlock: ask 仅在明确点选放行一次时放行，维持拒绝或提�
   const allowed = await allowListener(exec, async () => askGate);
   assert.deepEqual(allowed, { kind: 'allow' });
   assert.match(capturedQuestion.questions[0].detail, /rm -rf \.\/tmp/);
-  assert.match(capturedQuestion.questions[0].detail, /会删除目录/);
+  assert.match(capturedQuestion.questions[0].question, /原因：会删除目录/);
+  assert.doesNotMatch(capturedQuestion.questions[0].question, /rm -rf|\/repo/);
 
   // 2. 选择维持拒绝：ask 形态转为终态 AUTO_REVIEW_DENIED，避免宿主再弹第二次审批
   const denyListener = createReviewChoiceListener({
@@ -108,10 +109,35 @@ test('卡片完整保留超长命令并折叠超长原因文本', () => {
     undefined,
     CARD_LANGUAGE_ZH,
   );
-  const detail = req.questions[0].detail;
+  const { question, detail } = req.questions[0];
   assert.ok(detail.includes(longCommand), '命令内容绝不能被截断');
-  assert.match(detail, /个字符已折叠/);
-  assert.ok(detail.includes('结尾错误码'));
+  assert.ok(!question.includes(longCommand));
+  assert.match(question, /个字符已折叠/);
+  assert.ok(question.includes('结尾错误码'));
+});
+
+test('超时原因留在标题，技能参数只在指令详情中显示', () => {
+  const gate = {
+    kind: 'deny', info: { code: AUTO_REVIEW_FAILED_CODE },
+    reason: 'Auto review of tool "skill" failed: reviewer ended with error REVIEWER_TIMEOUT: reviewer did not finish within 10000 ms',
+  };
+  const [item] = buildReviewQuestion({ name: 'skill', arguments: { name: 'demo-skill' } }, gate, undefined, CARD_LANGUAGE_ZH).questions;
+  assert.equal(item.header, 'Auto review · 审查超时');
+  assert.match(item.question, /"skill".*\n原因：审查模型在 10 秒内未返回结果/);
+  assert.doesNotMatch(item.question, /demo-skill|REVIEWER_TIMEOUT/);
+  assert.match(item.detail, /demo-skill/);
+  assert.deepEqual(item.options.map(o => o.label), [keepDeniedLabel('zh'), allowOnceLabel('zh')]);
+});
+
+test('审查模型复述指令时，外部只保留解释；没有参数时不生成空详情', () => {
+  const gate = { kind: 'deny', info: { code: AUTO_REVIEW_DENIED_CODE, reason: 'Blocked echo example because it changes state.' } };
+  const [item] = buildReviewQuestion({ name: 'bash', args: { command: 'echo example' } }, gate, undefined, CARD_LANGUAGE_EN).questions;
+  assert.match(item.question, /because it changes state/);
+  assert.doesNotMatch(item.question, /echo example/);
+  assert.match(item.detail, /echo example/);
+  const [empty] = buildReviewQuestion({ name: 'test' }, { kind: 'deny', info: { code: AUTO_REVIEW_FAILED_CODE } }).questions;
+  assert.equal(empty.detail, undefined);
+  assert.match(empty.question, /未给出具体原因/);
 });
 
 test('真实 Cordis：无论内置 auto-review 先注册还是后注册，keepOutermost 始终处于最外层', async () => {
