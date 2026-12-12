@@ -13,7 +13,7 @@
  *   - 无法确定单一路径或天然具外部副作用的工具（apply_patch、plugin_manager、create_worktree、
  *     enter_worktree、cua、schedule_*、session_send_message、change_host、ralph 等）；
  *   - 可选：联网访问与 MCP 工具调用；
- *   - 任何无法解析的审查请求一律 fail-closed（交回审查模型，绝不静默放行）。
+ *   - 未识别的工具和无法解析的请求一律交回审查模型，避免宿主升级或工具改名后漏审。
  */
 
 import fs from 'node:fs';
@@ -77,6 +77,23 @@ const ALWAYS_REVIEW_TOOLS = new Set([
   'session_send_message',
   'change_host',
   'ralph',
+  // 工作流可批量派发任务，发消息也可能让空闲代理开始新一轮执行。
+  'workflow',
+  'subagent',
+  'subagent_fork',
+  'send_message',
+  'interrupt_agent',
+  'job_kill',
+]);
+
+// 仅匹配已确认的只读操作。同一组工具里可能同时存在查询、写入和中止操作。
+const OBSERVATION_TOOLS = new Set([
+  'terminal_read',
+  'terminal_list',
+  'job_list',
+  'job_output',
+  'list_agents',
+  'wait_agent',
 ]);
 
 const INTERNET_TOOLS = new Set([
@@ -364,6 +381,7 @@ export function classifyToolCall(call, settings = {}) {
 
   if (SHELL_TOOLS.has(name)) return { review: true, reason: 'shell' };
   if (ALWAYS_REVIEW_TOOLS.has(name)) return { review: true, reason: 'sensitive-tool' };
+  if (OBSERVATION_TOOLS.has(name)) return { review: false, reason: 'observation' };
 
   if (isMcpTool(name)) {
     return settings.reviewMcp === false ? { review: false, reason: 'mcp-off' } : { review: true, reason: 'mcp' };
@@ -405,7 +423,7 @@ export function classifyToolCall(call, settings = {}) {
 
   if (name === 'str_replace_editor') return classifyStrReplaceEditor(call, args);
 
-  return { review: false, reason: 'other-tool' };
+  return { review: true, reason: 'unknown-tool' };
 }
 
 /**

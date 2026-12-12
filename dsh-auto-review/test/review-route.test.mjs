@@ -172,6 +172,26 @@ test('sensitive 范围过滤跳过项目内普通读取，直接产出合成 all
   assert.equal(records[0].outcome, 'skipped');
 });
 
+test('仅敏感操作将未知工具送交审查模型，并保留模型的拒绝结果', async () => {
+  const options = frozenReviewOptions({
+    messages: [
+      { role: 'user', content: 'ENVIRONMENT\n{"cwd":"/workspace"}' },
+      { role: 'user', content: JSON.stringify({ kind: 'tool-call', mode: 'native', name: 'future_tool', arguments: '{}' }) },
+    ],
+  });
+  const denial = '{"risk":"high","decision":"deny"}';
+  const dispatched = [];
+  const chunks = await collect(routeReview(options, { scope: 'sensitive', chineseReason: true }, {
+    dispatch: (req) => {
+      dispatched.push(req);
+      return decisionChunks(denial);
+    },
+  }));
+  assert.equal(dispatched.length, 1);
+  assert.deepEqual(dispatched[0].messages, options.messages);
+  assert.equal(chunks.find((chunk) => chunk.type === 'text-delta').text, denial);
+});
+
 test('审查超时中止底层请求并发出 REVIEWER_TIMEOUT 结束块', async () => {
   let aborted = false;
   const neverEnding = {

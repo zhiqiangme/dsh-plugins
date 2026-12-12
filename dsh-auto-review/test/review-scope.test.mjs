@@ -11,7 +11,7 @@ import {
   reviewScopeDecision,
 } from '../lib/review-scope.js';
 
-function reviewReq(cwd, name, args) {
+function reviewReq(cwd, name, args, mode = 'native') {
   return {
     messages: [
       { role: 'user', content: [{ type: 'text', text: `ENVIRONMENT\n${JSON.stringify({ cwd })}` }] },
@@ -22,7 +22,7 @@ function reviewReq(cwd, name, args) {
           text: JSON.stringify({
             kind: 'tool-call',
             role: 'fact',
-            mode: 'native',
+            mode,
             name,
             arguments: JSON.stringify(args),
           }),
@@ -83,13 +83,32 @@ test('联网与 MCP 选项仅在 sensitive 模式下按开关控制', () => {
   assert.deepEqual(classifyToolCall({ cwd, name: 'plugin_market', arguments: {} }, { reviewInternet: false }), { review: false, reason: 'internet-off' });
 });
 
-test('0.3.0 新增执行类工具：终端写操作 / CUA 代码执行始终审查，只读观测不误报', () => {
+test('0.3.0 新增执行类工具：终端写操作 / CUA 代码执行始终审查', () => {
   const cwd = tmpdir();
   for (const name of ['terminal_open', 'terminal_send', 'terminal_signal', 'terminal_close', 'cua_run_code']) {
     assert.deepEqual(classifyToolCall({ cwd, name, arguments: {} }), { review: true, reason: 'shell' }, name);
   }
-  for (const name of ['terminal_read', 'terminal_list']) {
-    assert.equal(classifyToolCall({ cwd, name, arguments: {} }).review, false, `${name} 只读观测不应审查`);
+});
+
+test('仅敏感操作跳过明确的只读状态查询，全量模式仍然审查', () => {
+  for (const name of ['terminal_read', 'terminal_list', 'job_list', 'job_output', 'list_agents', 'wait_agent']) {
+    const req = reviewReq(tmpdir(), name, {});
+    assert.equal(reviewScopeDecision(req, { scope: SCOPE_SENSITIVE }).review, false, name);
+    assert.equal(reviewScopeDecision(req, { scope: SCOPE_ALL }).review, true, name);
+  }
+});
+
+test('原生与 PTC 调用都审查工作流、代理操作、任务终止和未识别工具', () => {
+  const settings = { scope: SCOPE_SENSITIVE, reviewInternet: false, reviewMcp: false };
+  for (const mode of ['native', 'ptc-inner']) {
+    for (const name of ['workflow', 'subagent', 'subagent_fork', 'send_message', 'interrupt_agent', 'job_kill']) {
+      const req = reviewReq(tmpdir(), name, {}, mode);
+      assert.deepEqual(reviewScopeDecision(req, settings), { review: true, reason: 'sensitive-tool' }, `${mode} ${name}`);
+    }
+    for (const name of ['future_tool', 'terminal_read_extra', 'custom_workflow']) {
+      const req = reviewReq(tmpdir(), name, {}, mode);
+      assert.deepEqual(reviewScopeDecision(req, settings), { review: true, reason: 'unknown-tool' }, `${mode} ${name}`);
+    }
   }
 });
 
