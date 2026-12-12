@@ -36,13 +36,14 @@ function loadClientBundle() {
   return { registration, exports: registration.factory(() => ({})) };
 }
 
-test('审查超时在面板和后端均默认 10 秒，保留自定义值和不限时设置', () => {
+test('面板与后端均默认 60 秒，保留旧配置的自定义时长和不限时设置', () => {
   const { exports } = loadClientBundle();
   for (const [config, expected] of [
-    [{}, 10_000],
-    [{ reviewTimeoutMs: -1 }, 10_000],
+    [{}, 60_000],
+    [{ reviewTimeoutMs: -1 }, 60_000],
     [{ reviewTimeoutMs: 0 }, 0],
-    [{ reviewTimeoutMs: 60_000 }, 60_000],
+    [{ reviewTimeoutMs: 10_000 }, 10_000],
+    [{ reviewTimeoutMs: 99_999_999 }, 99_999_999],
   ]) {
     assert.equal(readSettings(config).reviewTimeoutMs, expected);
     assert.equal(exports.normalizeDraft(config).reviewTimeoutMs, expected);
@@ -223,6 +224,7 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
     createElement(type, props, ...children) {
       return { type, props: props ?? {}, children: children.flat() };
     },
+    useId() { return currentId; },
     useState(init) {
       const [slots, index] = getSlot(init);
       const setState = (next) => {
@@ -347,7 +349,7 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   assert.equal(findAll(closedTree, (n) => n.children?.includes('reload')).length, 0);
   // 确认整棵树中不存在任何原生 <select>
   assert.equal(findAll(closedTree, (n) => n.type === 'select').length, 0);
-  // 确认三个分段控制器（思考强度、审查范围、拒绝处理）全部渲染为 radiogroup
+  // 思考强度、审查范围、拒绝处理均保留单选组语义。
   const radioGroups = findAll(closedTree, (n) => n.props?.role === 'radiogroup');
   assert.deepEqual(radioGroups.map((n) => n.props.id), ['dsm-ar-effort', 'dsm-ar-scope', 'dsm-ar-on-block']);
 
@@ -373,6 +375,37 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   assert.equal(cardSlots[1].provider, '');
   assert.equal(cardSlots[1].model, '');
   assert.equal(findAll(afterSelect, (n) => n.children?.includes('reload')).length, 1);
+
+  const render = () => renderTree(fakeReact.createElement(exports.AutoReviewCard, { t, api }));
+  const byId = (id) => findAll(render(), (n) => n.props?.id === id)[0];
+  const byText = (text) => findAll(render(), (n) => n.children?.includes(text))[0];
+  byText('tabPolicy').props.onClick();
+  const scope = (value) => findAll(byId('dsm-ar-scope'), (n) => n.props?.value === value)[0].props.onChange();
+  scope('all');
+  assert.equal(byId('dsm-ar-internet'), undefined);
+  assert.equal(byId('dsm-ar-mcp'), undefined);
+  scope('sensitive');
+  assert.equal(byId('dsm-ar-internet').props.checked, true);
+  assert.equal(byId('dsm-ar-mcp').props.checked, false);
+  assert.equal(byId('dsm-ar-timeout').props.value, '60');
+  assert.ok(byText('timeoutRetry'));
+  const typeSeconds = (value) => byId('dsm-ar-timeout').props.onChange({ target: { value } });
+  for (const invalid of ['', '-1', '0.0001', '2147483.648']) {
+    typeSeconds(invalid);
+    assert.equal(byText('save').props.disabled, true);
+    assert.equal(byId('dsm-ar-timeout').props['aria-invalid'], true);
+  }
+  for (const [seconds, ms] of [['0', 0], ['1.001', 1001], ['99999.999', 99_999_999]]) {
+    typeSeconds(seconds);
+    assert.equal(byText('save').props.disabled, false);
+    const ops = exports.buildSaveOps(cardSlots[1]);
+    assert.equal(ops.find((op) => op.path[0] === 'reviewTimeoutMs').value, ms);
+    assert.ok(!ops.some((op) => op.path[0] === 'timeoutInput'));
+  }
+  byText('timeoutReset').props.onClick();
+  assert.equal(byId('dsm-ar-timeout').props.value, '60');
+  assert.equal(cardSlots[1].scope, 'sensitive');
+  assert.equal(cardSlots[1].reviewMcp, false);
 });
 
 test('真实 Cordis：模型目录优先接入 remote.models.catalog，旧宿主降级 remote.session.modelCatalog', async () => {

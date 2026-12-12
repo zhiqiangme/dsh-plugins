@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
       reviewMcp: true,
       chineseReason: true,
       onBlock: 'ask',
-      reviewTimeoutMs: 10_000,
+      reviewTimeoutMs: 60_000,
     });
 
     const openedPages = new WeakSet();
@@ -126,10 +126,28 @@ window.__ModuleLoader__.load({
 .dsm-ar-setting-title{color:var(--dsm-ar-text);font-size:13px;font-weight:500;line-height:1.45}
 .dsm-ar-setting-hint{color:var(--dsm-ar-faint);font-size:12px;line-height:1.55}
 .dsm-ar-setting-control{flex:none;display:flex;align-items:center}
-.dsm-ar-subrows{margin:10px 0 0;padding:2px 12px;border-radius:10px;border:1px solid var(--dsm-ar-line-soft);background:color-mix(in srgb,var(--dsm-ar-base) 55%,transparent);transition:opacity .15s ease}
-.dsm-ar-subrows[data-disabled=true]{opacity:.52}
-.dsm-ar-subrows .dsm-ar-setting-row{padding:10px 0}
-.dsm-ar-subrows .dsm-ar-setting-row:last-child{padding-bottom:10px}
+.dsm-ar-policy .dsm-ar-setting-copy{min-width:0;gap:4px}
+.dsm-ar-policy .dsm-ar-setting-hint{color:var(--dsm-ar-muted);overflow-wrap:anywhere}
+.dsm-ar-choices,.dsm-ar-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.dsm-ar-choice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--dsm-ar-line-strong);border-radius:10px;cursor:pointer;transition:background .15s,border-color .15s}
+.dsm-ar-choice:hover{background:var(--dsm-ar-fill)}
+.dsm-ar-choice:has(:checked){background:color-mix(in srgb,var(--dsm-ar-accent) 8%,transparent);border-color:var(--dsm-ar-accent)}
+.dsm-ar-choice:has(:disabled){cursor:not-allowed;opacity:.65}
+.dsm-ar-choice input{appearance:none;flex:none;width:15px;height:15px;margin:2px 0 0;border-radius:50%;border:1px solid var(--dsm-ar-faint);cursor:inherit}
+.dsm-ar-choice input:checked{border:4px solid var(--dsm-ar-accent);background:var(--dsm-ar-surface)}
+.dsm-ar-choice input:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
+.dsm-ar-policy .dsm-ar-setting-row{padding:0;border:0}
+.dsm-ar-policy .is-toggle{flex-wrap:nowrap;margin-top:14px}
+.dsm-ar-filters .is-toggle{margin:0;padding:10px 14px;border-radius:8px;background:color-mix(in srgb,var(--dsm-ar-base) 45%,transparent)}
+.dsm-ar-policy .dsm-ar-setting-control{gap:12px}
+.dsm-ar-policy .dsm-ar-num-wrap:has([aria-invalid=true]){border-color:var(--dsm-ar-error)}
+.dsm-ar-retry{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--dsm-ar-accent)}
+.dsm-ar-timeout-title{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+@container dsm-ar (max-width:600px){
+  .dsm-ar-choices,.dsm-ar-filters{grid-template-columns:1fr;gap:8px}
+  .dsm-ar-policy .dsm-ar-setting-row:not(.is-toggle){flex-direction:column;align-items:flex-start;gap:10px}
+  .dsm-ar-policy .dsm-ar-setting-control{flex-wrap:wrap;gap:8px}
+}
 .dsm-ar-input{width:100%;max-width:520px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);color:var(--dsm-ar-text);padding:7px 11px;min-height:36px;transition:border-color .15s,box-shadow .15s}
 .dsm-ar-input:hover:not(:disabled){border-color:var(--dsm-ar-line-strong)}
 .dsm-ar-input:focus{outline:none;border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
@@ -138,7 +156,7 @@ window.__ModuleLoader__.load({
 .dsm-ar-num-wrap:hover:not([data-disabled=true]){border-color:var(--dsm-ar-line-strong)}
 .dsm-ar-num-wrap:focus-within{border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
 .dsm-ar-num-wrap[data-disabled=true]{opacity:.55;cursor:not-allowed}
-.dsm-ar-num-input{width:84px;border:0;background:transparent;color:var(--dsm-ar-text);font:inherit;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;padding:5px 0;outline:none;appearance:textfield;-moz-appearance:textfield}
+.dsm-ar-num-input{width:96px;border:0;background:transparent;color:var(--dsm-ar-text);font:inherit;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;padding:5px 0;outline:none;appearance:textfield;-moz-appearance:textfield}
 .dsm-ar-num-input::-webkit-inner-spin-button,.dsm-ar-num-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .dsm-ar-num-input:disabled{cursor:not-allowed}
 .dsm-ar-num-unit{color:var(--dsm-ar-faint);font-size:12px;user-select:none}
@@ -255,6 +273,10 @@ window.__ModuleLoader__.load({
   .dsm-ar-tab{font-size:12px}
   .dsm-ar-recent{flex-direction:column}
 }
+@container dsm-ar (max-width:400px){
+  .dsm-ar-tabs{width:100%}
+  .dsm-ar-tab{flex:1 1 auto;justify-content:center;padding:12px 5px;white-space:normal;overflow-wrap:anywhere}
+}
 @keyframes dsm-ar-rise{from{opacity:0;transform:translateY(6px)}}
 @keyframes dsm-ar-pop-down{from{opacity:0;transform:translateY(-4px) scale(.985)}}
 @keyframes dsm-ar-pop-up{from{opacity:0;transform:translateY(4px) scale(.985)}}
@@ -325,28 +347,28 @@ window.__ModuleLoader__.load({
       outcomeAborted: '已中止',
       outcomeInvalid: '输出未通过协议校验',
       scopeSectionTitle: '审查范围',
-      scopeLabel: '需要送往审查模型的工具调用',
-      scopeAll: '所有工具调用（DSH 原生默认）',
-      scopeAllShort: '所有工具调用',
-      scopeSensitive: '仅敏感操作（跳过项目内普通读写）',
-      scopeSensitiveShort: '仅敏感操作',
-      scopeHint: '「仅敏感操作」跳过项目内普通文件读写和部分只读查询。命令执行、项目外访问、配置文件写入、工作流、代理控制和未知工具仍会送审。联网与 MCP 调用由下方开关控制。',
-      reviewInternet: '审查联网访问（web_search / web_fetch / research）',
-      reviewInternetHint: '在「仅敏感操作」模式下，控制联网搜索与网页抓取工具是否送审。',
-      reviewMcp: '审查 MCP 工具调用与资源读取（mcp__*）',
-      reviewMcpHint: '在「仅敏感操作」模式下，控制外部 MCP 工具与资源读取是否送审。',
-      reasonSectionTitle: '拒绝原因与拦截交互',
-      chineseReason: '要求拒绝原因使用简体中文说明',
-      chineseReasonHint: '在自动审查策略后追加简短中文要求：每次拒绝都须说明本次操作会做什么以及为何拒绝。',
-      onBlockLabel: '审查拒绝或失败时的处理',
-      onBlockAsk: '弹出选择卡片：维持拒绝（推荐）或放行一次（默认）',
-      onBlockAskShort: '弹出选择卡片',
-      onBlockDeny: '沿用 DSH 原有行为',
-      onBlockDenyShort: '沿用 DSH 原有',
-      onBlockHint: '审查模型拒绝、报错或超时时，在卡片里展示工具名、完整命令、参数与原因由你决定；跳过、取消或无交互通道时一律维持拒绝。',
+      scopeAll: '所有工具调用',
+      scopeAllHint: '每次调用都送审，包括项目内的普通文件读写。',
+      scopeSensitive: '仅敏感操作',
+      scopeSensitiveHint: '跳过项目内普通读写和部分查询。联网与 MCP 可单独设置。',
+      scopeHint: '命令执行、项目外访问、配置写入、补丁、工作流、代理控制和未知工具仍需审查。',
+      reviewInternet: '审查联网访问',
+      reviewInternetHint: '网页搜索、抓取、研究和插件市场',
+      reviewMcp: '审查 MCP 调用',
+      reviewMcpHint: '外部工具调用和资源读取',
+      onBlockLabel: '模型拒绝或连续两次审查失败时',
+      onBlockAsk: '询问我',
+      onBlockAskHint: '查看原因和操作详情，再选择维持拒绝或放行一次。未确认时维持拒绝。',
+      onBlockDeny: '沿用 DSH 默认处理',
+      onBlockDenyHint: '由 DSH 按当前权限设置处理，插件不再弹出选择卡片。',
+      chineseReason: '用简体中文说明拒绝原因',
+      chineseReasonHint: '要求模型说明操作的影响和拒绝理由。',
       timeoutLabel: '审查超时保护',
-      timeoutUnit: 'ms',
-      timeoutHint: '默认等待 10 秒（10000 毫秒）。超时后自动中止审查请求。设为 0 表示不限时。',
+      timeoutUnit: '秒',
+      timeoutHint: '每次默认等待 60 秒，设为 0 不限时。仅在超时、请求出错或结果无效时重试。',
+      timeoutRetry: '自动重试 1 次',
+      timeoutReset: '恢复 60 秒',
+      timeoutInvalid: '请输入 0 至 2147483.647 秒，最多保留三位小数。',
       statusClean: '已保存',
       statusDirty: '有未保存的更改',
       statusReadOnly: '当前配置为只读，无法保存。',
@@ -450,28 +472,28 @@ window.__ModuleLoader__.load({
       outcomeAborted: 'aborted',
       outcomeInvalid: 'invalid protocol output',
       scopeSectionTitle: 'Review scope',
-      scopeLabel: 'Which tool calls are sent to the reviewer',
-      scopeAll: 'All tool calls (DSH default)',
-      scopeAllShort: 'All tool calls',
-      scopeSensitive: 'Sensitive operations only (skip ordinary in-project reads/writes)',
-      scopeSensitiveShort: 'Sensitive only',
-      scopeHint: '"Sensitive operations only" skips ordinary in-project file operations and some read-only queries. Commands, external paths, configuration writes, workflows, agent controls and unknown tools still require review. The switches below control Internet and MCP calls.',
-      reviewInternet: 'Review Internet access (web_search / web_fetch / research)',
-      reviewInternetHint: 'Applies in Sensitive-only mode: controls whether web search and fetch calls are reviewed.',
-      reviewMcp: 'Review MCP tool calls and resource reads (mcp__*)',
-      reviewMcpHint: 'Applies in Sensitive-only mode: controls whether external MCP tools and resources are reviewed.',
-      reasonSectionTitle: 'Denial reason & blocking',
-      chineseReason: 'Require Simplified Chinese denial reasons',
-      chineseReasonHint: 'Appends a concise Chinese instruction to the review policy so every denial explains what the call does and why it was blocked.',
-      onBlockLabel: 'When review denies or fails',
-      onBlockAsk: 'Ask me: keep denied (recommended) or allow once (default)',
-      onBlockAskShort: 'Ask in card',
-      onBlockDeny: 'Keep original DSH behaviour',
-      onBlockDenyShort: 'DSH default',
-      onBlockHint: 'Shows tool, full command, arguments, and reason so you can decide. Skipping, cancelling, or non-interactive runs always keep the denial.',
+      scopeAll: 'All tool calls',
+      scopeAllHint: 'Review every call, including ordinary file reads and writes in the project.',
+      scopeSensitive: 'Sensitive operations only',
+      scopeSensitiveHint: 'Skip routine project file access and some read-only queries. Choose whether to review web and MCP calls.',
+      scopeHint: 'Commands, external paths, config writes, patches, workflows, agent controls and unknown tools still require review.',
+      reviewInternet: 'Review web access',
+      reviewInternetHint: 'Search, fetch, research and plugin marketplace',
+      reviewMcp: 'Review MCP calls',
+      reviewMcpHint: 'External tools and resource reads',
+      onBlockLabel: 'When the reviewer denies a call or fails twice',
+      onBlockAsk: 'Ask me',
+      onBlockAskHint: 'Check the reason and details, then keep the denial or allow once. Unanswered requests stay denied.',
+      onBlockDeny: 'Use DSH defaults',
+      onBlockDenyHint: 'Follow the current DSH permissions without an extra prompt from the plugin.',
+      chineseReason: 'Explain denials in Simplified Chinese',
+      chineseReasonHint: 'Ask the reviewer to explain what the call does and why it was denied.',
       timeoutLabel: 'Review timeout',
-      timeoutUnit: 'ms',
-      timeoutHint: 'Review requests time out after 10 seconds (10000 ms) by default. Set to 0 to disable the timeout.',
+      timeoutUnit: 's',
+      timeoutHint: 'Each attempt gets 60 seconds by default. Set 0 for no limit. Only timeouts, errors and invalid results trigger a retry.',
+      timeoutRetry: 'One automatic retry',
+      timeoutReset: 'Reset to 60 s',
+      timeoutInvalid: 'Enter 0 to 2147483.647 seconds with up to three decimal places.',
       statusClean: 'Saved',
       statusDirty: 'Unsaved changes',
       statusReadOnly: 'Settings are read-only in this deployment.',
@@ -1621,6 +1643,28 @@ window.__ModuleLoader__.load({
         menuNode ? (usePortal ? ReactDOM.createPortal(menuNode, document.body) : menuNode) : null);
     }
 
+    function PolicyChoices({ id, title, options, value, onChange, disabled }) {
+      const name = React.useId();
+      return h('div', { id, role: 'radiogroup', 'aria-label': title },
+        h('div', { className: 'dsm-ar-section-title' }, title),
+        h('div', { className: 'dsm-ar-choices' },
+          ...options.map(([key, label, hint]) => h('label', { key, className: 'dsm-ar-choice' },
+            h('input', {
+              type: 'radio', name, value: key, disabled, checked: key === value,
+              onChange: () => onChange(key),
+            }),
+            h('span', { className: 'dsm-ar-setting-copy' },
+              h('span', { className: 'dsm-ar-setting-title' }, label),
+              h('span', { className: 'dsm-ar-setting-hint' }, hint))))));
+    }
+
+    // 保留原生配置的毫秒精度。Node 定时器超过有符号 32 位上限会退化到 1 毫秒。
+    function parseTimeoutSeconds(value) {
+      if (!/^(?:\d+\.?\d{0,3}|\.\d{1,3})$/.test(value)) return null;
+      const ms = Math.round(Number(value) * 1000);
+      return ms <= 2_147_483_647 ? ms : null;
+    }
+
     function AutoReviewCard({ t, api, view }) {
       const formSnapshot = useSyncExternalStore(
         (listener) => api.form.subscribe(listener),
@@ -1828,14 +1872,7 @@ window.__ModuleLoader__.load({
         { value: '', label: t('effortDefaultShort') },
         ...efforts.map((effort) => ({ value: effort.id, label: effort.name || effort.id })),
       ];
-      const scopeOptions = [
-        { value: 'all', label: t('scopeAllShort') },
-        { value: 'sensitive', label: t('scopeSensitiveShort') },
-      ];
-      const onBlockOptions = [
-        { value: 'ask', label: t('onBlockAskShort') },
-        { value: 'deny', label: t('onBlockDenyShort') },
-      ];
+      const timeoutInvalid = draft.reviewTimeoutMs === null;
 
       const updateReady = update.version?.phase === 'ready'
         && update.version.updateAvailable
@@ -1844,10 +1881,10 @@ window.__ModuleLoader__.load({
       const fallbackPreset = hostStatus?.hostDefaultPreset;
       const lastReview = hostStatus?.lastReview;
       const footerVisible = tab !== 'plugin' || dirty;
-      const isModified = !sameDraft(draft, formSnapshot.value);
-      const isDefault = sameDraft(draft, defaultDraft(formSnapshot.base));
-      const footerStatus = saveNotice
-        ?? (!writable ? { tone: 'error', text: t('statusReadOnly') }
+      const isModified = timeoutInvalid || !sameDraft(draft, formSnapshot.value);
+      const isDefault = !timeoutInvalid && sameDraft(draft, defaultDraft(formSnapshot.base));
+      const footerStatus = timeoutInvalid ? { tone: 'error', text: t('timeoutInvalid') }
+        : saveNotice ?? (!writable ? { tone: 'error', text: t('statusReadOnly') }
           : isModified ? { tone: 'warn', text: t('statusDirty') }
             : { tone: 'idle', text: t('statusClean') });
 
@@ -1881,7 +1918,7 @@ window.__ModuleLoader__.load({
           catalog.status === 'loading' ? t('refreshingModels') : t('refreshModels')),
           h('button', {
             type: 'button', className: 'dsm-ar-btn dsm-ar-btn-test', title: t('testHint'),
-            disabled: testing, onClick: runTest,
+            disabled: testing || timeoutInvalid, onClick: runTest,
           },
           h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true },
             h('path', { d: 'M4 2.5 13 8l-9 5.5Z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round' })),
@@ -1957,101 +1994,70 @@ window.__ModuleLoader__.load({
           })
           : t('lastReviewNone'))));
 
+      const policySwitch = (field, id) => h('label', {
+        className: `dsm-ar-setting-row is-toggle${disabled ? ' is-disabled' : ''}`,
+      },
+      h('span', { className: 'dsm-ar-setting-copy' },
+        h('span', { className: 'dsm-ar-setting-title' }, t(field)),
+        h('span', { className: 'dsm-ar-setting-hint' }, t(`${field}Hint`))),
+      h('input', {
+        id, type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
+        checked: draft[field], disabled, onChange: (event) => edit({ [field]: event.target.checked }),
+      }));
+
       const policyPanel = h('div', {
-        key: 'panel-policy', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'policy',
+        key: 'panel-policy', className: 'dsm-ar-panel dsm-ar-policy', role: 'tabpanel', hidden: tab !== 'policy',
       },
       h('div', { className: 'dsm-ar-section' },
-        h('div', { className: 'dsm-ar-section-title' }, t('scopeSectionTitle')),
-        h('div', { className: 'dsm-ar-setting-row', style: { borderBottom: 0 } },
-          h('div', { className: 'dsm-ar-setting-copy' },
-            h('span', { className: 'dsm-ar-setting-title' }, t('scopeLabel')),
-            h('span', { className: 'dsm-ar-setting-hint' }, t('scopeHint'))),
-          h('div', { className: 'dsm-ar-setting-control' },
-            h(SegmentedChoice, {
-              id: 'dsm-ar-scope',
-              label: t('scopeLabel'),
-              value: draft.scope,
-              options: scopeOptions,
-              disabled,
-              onChange: (nextScope) => edit({ scope: nextScope }),
-            }))),
-
-        h('div', { className: 'dsm-ar-subrows', 'data-disabled': draft.scope !== 'sensitive' ? 'true' : undefined },
-          h('label', {
-            className: `dsm-ar-setting-row is-toggle${disabled || draft.scope !== 'sensitive' ? ' is-disabled' : ''}`,
-            htmlFor: 'dsm-ar-internet',
-          },
-          h('span', { className: 'dsm-ar-setting-copy' },
-            h('span', { className: 'dsm-ar-setting-title' }, t('reviewInternet')),
-            h('span', { className: 'dsm-ar-setting-hint' }, t('reviewInternetHint'))),
-          h('span', { className: 'dsm-ar-setting-control' },
-            h('input', {
-              id: 'dsm-ar-internet', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
-              checked: draft.reviewInternet, disabled: disabled || draft.scope !== 'sensitive',
-              onChange: (event) => edit({ reviewInternet: event.target.checked }),
-            }))),
-
-          h('label', {
-            className: `dsm-ar-setting-row is-toggle${disabled || draft.scope !== 'sensitive' ? ' is-disabled' : ''}`,
-            htmlFor: 'dsm-ar-mcp',
-          },
-          h('span', { className: 'dsm-ar-setting-copy' },
-            h('span', { className: 'dsm-ar-setting-title' }, t('reviewMcp')),
-            h('span', { className: 'dsm-ar-setting-hint' }, t('reviewMcpHint'))),
-          h('span', { className: 'dsm-ar-setting-control' },
-            h('input', {
-              id: 'dsm-ar-mcp', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
-              checked: draft.reviewMcp, disabled: disabled || draft.scope !== 'sensitive',
-              onChange: (event) => edit({ reviewMcp: event.target.checked }),
-            }))))),
-
+        h(PolicyChoices, {
+          id: 'dsm-ar-scope', title: t('scopeSectionTitle'), value: draft.scope, disabled,
+          options: [
+            ['all', t('scopeAll'), t('scopeAllHint')],
+            ['sensitive', t('scopeSensitive'), t('scopeSensitiveHint')],
+          ],
+          onChange: (scope) => edit({ scope }),
+        }),
+        draft.scope === 'sensitive' && h('div', { className: 'dsm-ar-filters' },
+          policySwitch('reviewInternet', 'dsm-ar-internet'),
+          policySwitch('reviewMcp', 'dsm-ar-mcp')),
+        draft.scope === 'sensitive' && h('p', { className: 'dsm-ar-hint' }, t('scopeHint'))),
       h('div', { className: 'dsm-ar-section' },
-        h('div', { className: 'dsm-ar-section-title' }, t('reasonSectionTitle')),
-        h('label', { className: `dsm-ar-setting-row is-toggle${disabled ? ' is-disabled' : ''}`, htmlFor: 'dsm-ar-zh-reason' },
-          h('span', { className: 'dsm-ar-setting-copy' },
-            h('span', { className: 'dsm-ar-setting-title' }, t('chineseReason')),
-            h('span', { className: 'dsm-ar-setting-hint' }, t('chineseReasonHint'))),
-          h('span', { className: 'dsm-ar-setting-control' },
-            h('input', {
-              id: 'dsm-ar-zh-reason', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
-              checked: draft.chineseReason, disabled,
-              onChange: (event) => edit({ chineseReason: event.target.checked }),
-            }))),
-
         h('div', { className: 'dsm-ar-setting-row' },
           h('div', { className: 'dsm-ar-setting-copy' },
-            h('span', { className: 'dsm-ar-setting-title' }, t('onBlockLabel')),
-            h('span', { className: 'dsm-ar-setting-hint' }, t('onBlockHint'))),
+            h('div', { className: 'dsm-ar-timeout-title' },
+              h('label', { className: 'dsm-ar-section-title', htmlFor: 'dsm-ar-timeout' }, t('timeoutLabel')),
+              h('span', { className: 'dsm-ar-retry' },
+                h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
+                  h('path', { d: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })),
+                t('timeoutRetry'))),
+            h('span', { className: 'dsm-ar-setting-hint', id: 'dsm-ar-timeout-hint' }, t('timeoutHint'))),
           h('div', { className: 'dsm-ar-setting-control' },
-            h(SegmentedChoice, {
-              id: 'dsm-ar-on-block',
-              label: t('onBlockLabel'),
-              value: draft.onBlock,
-              options: onBlockOptions,
-              disabled,
-              onChange: (nextOnBlock) => edit({ onBlock: nextOnBlock }),
-            }))),
-
-        h('div', { className: 'dsm-ar-setting-row' },
-          h('label', { className: 'dsm-ar-setting-copy', htmlFor: 'dsm-ar-timeout' },
-            h('span', { className: 'dsm-ar-setting-title' }, t('timeoutLabel')),
-            h('span', { className: 'dsm-ar-setting-hint' }, t('timeoutHint'))),
-          h('div', { className: 'dsm-ar-setting-control' },
-            h('div', { className: 'dsm-ar-num-wrap', 'data-disabled': disabled ? 'true' : undefined },
+            draft.reviewTimeoutMs !== DEFAULTS.reviewTimeoutMs && h('button', {
+              type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled,
+              onClick: () => edit({ reviewTimeoutMs: DEFAULTS.reviewTimeoutMs, timeoutInput: undefined }),
+            }, t('timeoutReset')),
+            h('div', { className: 'dsm-ar-num-wrap', 'data-disabled': disabled },
               h('input', {
-                id: 'dsm-ar-timeout', className: 'dsm-ar-num-input', type: 'number',
-                min: 0, step: 1000, value: draft.reviewTimeoutMs === '' ? '' : String(draft.reviewTimeoutMs), disabled,
+                id: 'dsm-ar-timeout', className: 'dsm-ar-num-input', type: 'number', inputMode: 'decimal',
+                min: 0, step: 0.001, disabled, 'aria-invalid': timeoutInvalid,
+                'aria-describedby': 'dsm-ar-timeout-unit dsm-ar-timeout-hint',
+                value: draft.timeoutInput ?? String(draft.reviewTimeoutMs / 1000),
                 onChange: (event) => {
-                  const raw = event.target.value;
-                  if (raw === '') {
-                    edit({ reviewTimeoutMs: '' });
-                    return;
-                  }
-                  const parsed = Number(raw);
-                  edit({ reviewTimeoutMs: Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0 });
+                  const timeoutInput = event.target.value;
+                  edit({ timeoutInput, reviewTimeoutMs: parseTimeoutSeconds(timeoutInput) });
                 },
               }),
-              h('span', { className: 'dsm-ar-num-unit', 'aria-hidden': true }, t('timeoutUnit')))))));
+              h('span', { className: 'dsm-ar-num-unit', id: 'dsm-ar-timeout-unit' }, t('timeoutUnit')))))),
+      h('div', { className: 'dsm-ar-section' },
+        h(PolicyChoices, {
+          id: 'dsm-ar-on-block', title: t('onBlockLabel'), value: draft.onBlock, disabled,
+          options: [
+            ['ask', t('onBlockAsk'), t('onBlockAskHint')],
+            ['deny', t('onBlockDeny'), t('onBlockDenyHint')],
+          ],
+          onChange: (onBlock) => edit({ onBlock }),
+        }),
+        policySwitch('chineseReason', 'dsm-ar-zh-reason')));
 
       const pluginPanel = h('div', {
         key: 'panel-plugin', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'plugin',
@@ -2084,7 +2090,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsm-ar-actions' },
               h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: disabled || isDefault, onClick: reset }, t('resetDefaults')),
               isModified ? h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving, onClick: reload }, t('reload')) : null,
-              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || !isModified, onClick: save }, saving ? t('saving') : t('save'))))
+              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || timeoutInvalid || !isModified, onClick: save }, saving ? t('saving') : t('save'))))
           : null);
     }
 
