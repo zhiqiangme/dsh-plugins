@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Context, Service } from '@deepseek-ai/cordis';
+import { readSettings } from '../lib/config.js';
 
 function loadClientBundle() {
   const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
@@ -34,6 +35,19 @@ function loadClientBundle() {
   );
   return { registration, exports: registration.factory(() => ({})) };
 }
+
+test('审查超时在面板和后端均默认 10 秒，保留自定义值和不限时设置', () => {
+  const { exports } = loadClientBundle();
+  for (const [config, expected] of [
+    [{}, 10_000],
+    [{ reviewTimeoutMs: -1 }, 10_000],
+    [{ reviewTimeoutMs: 0 }, 0],
+    [{ reviewTimeoutMs: 60_000 }, 60_000],
+  ]) {
+    assert.equal(readSettings(config).reviewTimeoutMs, expected);
+    assert.equal(exports.normalizeDraft(config).reviewTimeoutMs, expected);
+  }
+});
 
 test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () => {
   const { registration, exports } = loadClientBundle();

@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
       reviewMcp: true,
       chineseReason: true,
       onBlock: 'ask',
-      reviewTimeoutMs: 60000,
+      reviewTimeoutMs: 10_000,
     });
 
     const openedPages = new WeakSet();
@@ -325,7 +325,7 @@ window.__ModuleLoader__.load({
       onBlockHint: '审查模型拒绝、报错或超时时，在卡片里展示工具名、完整命令、参数与原因由你决定；跳过、取消或无交互通道时一律维持拒绝。',
       timeoutLabel: '审查超时保护',
       timeoutUnit: 'ms',
-      timeoutHint: '审查模型超过此时长仍未返回结果时自动中止并记为超时；设为 0 表示不限时。默认 60000（60 秒）。',
+      timeoutHint: '默认等待 10 秒（10000 毫秒）。超时后自动中止审查请求。设为 0 表示不限时。',
       statusClean: '设置与已保存内容一致（保存后即时生效，无需重启 DSH）',
       statusDirty: '有未保存的更改',
       statusReadOnly: '当前配置为只读，无法保存。',
@@ -456,7 +456,7 @@ window.__ModuleLoader__.load({
       onBlockHint: 'Shows tool, full command, arguments, and reason so you can decide. Skipping, cancelling, or non-interactive runs always keep the denial.',
       timeoutLabel: 'Review timeout',
       timeoutUnit: 'ms',
-      timeoutHint: 'Aborts the review call if no result arrives within this limit. Set to 0 to disable. Default: 60000 (60s).',
+      timeoutHint: 'Review requests time out after 10 seconds (10000 ms) by default. Set to 0 to disable the timeout.',
       statusClean: 'Settings match saved values (changes apply immediately)',
       statusDirty: 'Unsaved changes',
       statusReadOnly: 'Settings are read-only in this deployment.',
