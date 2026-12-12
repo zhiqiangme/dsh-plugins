@@ -125,7 +125,7 @@ test('runTestSearch：缺 key / Tavily 故障 / 连不上接口都返回 ok:fals
   assert.match(unreachable.reason, /连不上搜索接口/);
 });
 
-test('requestRejection：有 connection 时以宿主结论为准，否则只放行回环对端的同源请求', () => {
+test('requestRejection：有 connection 时以宿主结论为准，0.3.0 透传的 peer 直接放行，否则只放行回环同源请求', () => {
   const local = (headers = {}, remoteAddress = '127.0.0.1') => ({ headers: { host: '127.0.0.1:3000', ...headers }, socket: { remoteAddress } });
   assert.equal(requestRejection(local()), undefined);
   assert.equal(requestRejection(local({ origin: 'http://127.0.0.1:3000' })), undefined);
@@ -137,6 +137,11 @@ test('requestRejection：有 connection 时以宿主结论为准，否则只放�
   assert.equal(requestRejection(local({}, '192.168.1.5')), 403);
   assert.equal(requestRejection(local(), { requestRejection: () => 401 }), 401);
   assert.equal(requestRejection(local({}, '10.0.0.2'), { requestRejection: () => undefined }), undefined);
+
+  // DSH 0.3.0：webServer 默认 auth:'required' 鉴权后把 peer 作为第 3 个参数透传
+  assert.equal(requestRejection(local({}, '10.0.0.2'), undefined, {}), undefined);
+  assert.equal(requestRejection(local(), { requestRejection: () => 401 }, {}), undefined, 'peer 优先于 connection');
+  assert.equal(requestRejection(local(), undefined, { signal: { aborted: true } }), 401);
 });
 
 /** 替身 req / res：够路由处理函数用即可。POST 默认带 JSON 头，与卡片的真实请求一致。 */
@@ -265,4 +270,49 @@ test('registerPanelRoutes：宿主没有 webServer 时只记 warn，不抛', () 
   const logger = memoryLogger();
   registerPanelRoutes({ effect: () => {} }, { logger, resolved: resolvePluginConfig({}), runtime: undefined });
   assert.ok(logger.lines.some((line) => line.level === 'warn' && line.text.includes('webServer')));
+});
+
+test('registerPanelRoutes：路由绑定注入回来的 scoped，webServer 重载先释放旧路由再重新注册', () => {
+  const routes = new Map();
+  const webServer = {
+    register(route) {
+      if (routes.has(route.path)) throw new Error(`duplicate route: ${route.path}`);
+      routes.set(route.path, route);
+      return () => routes.delete(route.path);
+    },
+  };
+  let mount;
+  const ctx = {
+    webServer,
+    inject(_names, callback) {
+      mount = callback;
+    },
+    effect() {
+      throw new Error('路由不应绑在外层 ctx.effect 上');
+    },
+  };
+  const scopeOf = () => {
+    const disposers = [];
+    return {
+      effect(factory) {
+        disposers.push(factory());
+      },
+      dispose() {
+        for (const dispose of disposers.splice(0)) dispose?.();
+      },
+    };
+  };
+
+  registerPanelRoutes(ctx, { logger: memoryLogger(), resolved: resolvePluginConfig({}), runtime: undefined });
+  const first = scopeOf();
+  mount(first);
+  assert.equal(routes.size, 5);
+
+  first.dispose();
+  assert.equal(routes.size, 0);
+
+  const second = scopeOf();
+  assert.doesNotThrow(() => mount(second));
+  assert.equal(routes.size, 5);
+  second.dispose();
 });

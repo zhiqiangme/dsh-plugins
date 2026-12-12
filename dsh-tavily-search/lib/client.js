@@ -74,6 +74,25 @@ window.__ModuleLoader__.load({
     const WEB_SEARCH_NS = 'web-search-deepseek';
     /** 新版 Search API 提供方的设置命名空间（DSH 0.2.1-rc.2 起随内置网页搜索页一起下发）。 */
     const WEB_API_NS = 'web-deepseek-api';
+    /**
+     * web-deepseek-api 的字段名在 DSH 0.3.0 改变：旧的 baseURL / apiKeyEnv 被拆成
+     * searchBaseURL / searchApiKeyEnv 与 fetchBaseURL / fetchApiKeyEnv，旧字段不再参与解析。
+     * 这里保留旧版字段对作兜底，旧宿主（0.2.x）与 web-search-deepseek 始终用这一组。
+     */
+    const WEB_API_FIELDS_LEGACY = { baseURL: 'baseURL', apiKeyEnv: 'apiKeyEnv' };
+    /**
+     * 按快照判断 web-deepseek-api 用哪组字段：0.3.0 的 schema 一定下发 searchBilling /
+     * fetchBilling（有默认值），旧版没有；只认本插件的 Search 侧字段，抓取侧不动。
+     */
+    function webApiFields(snapshot) {
+      const has = (source, key) => source !== null && typeof source === 'object' && Object.prototype.hasOwnProperty.call(source, key);
+      const value = snapshot?.value;
+      const user = snapshot?.user;
+      const split =
+        has(value, 'searchBilling') || has(value, 'fetchBilling') || has(value, 'searchBaseURL') || has(value, 'searchApiKeyEnv') ||
+        has(user, 'searchBilling') || has(user, 'fetchBilling') || has(user, 'searchBaseURL') || has(user, 'searchApiKeyEnv');
+      return split ? { baseURL: 'searchBaseURL', apiKeyEnv: 'searchApiKeyEnv' } : WEB_API_FIELDS_LEGACY;
+    }
     const NATIVE_SEARCH_PROVIDER = 'dsh-tavily-search';
     const WEB_SEARCH_DEFAULT_REF = 'DEEPSEEK_API_KEY';
     /**
@@ -88,8 +107,9 @@ window.__ModuleLoader__.load({
     /**
      * Web 服务的提供方选择（DSH 0.2.1-rc.2 起，内置网页搜索页的「启用新版 Web 搜索 API」开关写这里）。
      *   - searchProvider = deepseek-official：旧版 Messages 搜索，读 web-search-deepseek.baseURL（即本插件旧接入）；
-     *   - searchProvider = deepseek-search-api：新版 Search API，读 web-deepseek-api.baseURL（本插件的新接入，
-     *     卡片把它指到 http://127.0.0.1:8787/v1/tools，之后由本插件回答 /search）；
+     *   - searchProvider = deepseek-search-api：新版 Search API，读 web-deepseek-api 的搜索基础地址（0.2.x 为
+     *     baseURL，0.3.0 起为 searchBaseURL；本插件的新接入，卡片把它指到
+     *     http://127.0.0.1:8787/v1/tools，之后由本插件回答 /search）；
      *   - 其它 id：搜索被别的插件占用。
      * 0.2.1-rc.1 及更早没有这个开关；命名空间不存在时按旧版 Messages 处理。
      */
@@ -1303,6 +1323,8 @@ window.__ModuleLoader__.load({
     function webOwnership(form, endpoint) {
       const ready = form?.phase === 'ready' && form.writable !== false;
       return {
+        // 撤销覆盖时要用同一组字段名；0.3.0 的 API 表单是 searchBaseURL / searchApiKeyEnv。
+        fields: form?.fields ?? WEB_API_FIELDS_LEGACY,
         web: ready && form.overridden === true && sameEndpoint(form.baseURL, endpoint),
         webKeyRef: ready && form.keyRefOverridden === true && form.apiKeyEnv === WEB_SEARCH_SHIM_REF,
       };
@@ -1394,13 +1416,15 @@ window.__ModuleLoader__.load({
       const form = mode === 'api' ? api.apiForm : api.webForm;
       if (!form) return false;
       const target = mode === 'api' ? apiEndpoint : endpoint;
+      // 新版 API 在 0.3.0 用 searchBaseURL / searchApiKeyEnv；按表单快照选字段名，旧宿主不受影响。
+      const fields = mode === 'api' ? webApiFields(form.getSnapshot?.()) : WEB_API_FIELDS_LEGACY;
       const views = unwrap(await api.describe([WEB_SEARCH_SHIM_REF]));
       if (views?.[WEB_SEARCH_SHIM_REF]?.configured !== true) {
         unwrap(await api.setKey(WEB_SEARCH_SHIM_REF, WEB_SEARCH_SHIM_VALUE));
       }
       const accepted = await writeWebFields(form, [
-        { op: 'set', path: ['apiKeyEnv'], value: WEB_SEARCH_SHIM_REF },
-        { op: 'set', path: ['baseURL'], value: target },
+        { op: 'set', path: [fields.apiKeyEnv], value: WEB_SEARCH_SHIM_REF },
+        { op: 'set', path: [fields.baseURL], value: target },
       ]);
       if (accepted === false) return false;
       const ops = selectionWireOps({ selection, mode });
@@ -1466,11 +1490,12 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** 单个协议要撤销的字段 ops：只撤销本插件写的覆盖。 */
+    /** 单个协议要撤销的字段 ops：只撤销本插件写的覆盖，字段名跟随该表单的版本。 */
     function fieldRestoreOps(owned) {
+      const fields = owned.fields ?? WEB_API_FIELDS_LEGACY;
       const ops = [];
-      if (owned.web) ops.push({ op: 'unset', path: ['baseURL'] });
-      if (owned.webKeyRef) ops.push({ op: 'unset', path: ['apiKeyEnv'] });
+      if (owned.web) ops.push({ op: 'unset', path: [fields.baseURL] });
+      if (owned.webKeyRef) ops.push({ op: 'unset', path: [fields.apiKeyEnv] });
       return ops;
     }
 
@@ -1905,18 +1930,21 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** 把 configForms 的快照翻成卡片关心的几项。 */
+    /** 把 configForms 的快照翻成卡片关心的几项；字段名跟随宿主版本（见 webApiFields）。 */
     function webModel(snapshot) {
       if (!snapshot || snapshot.status === 'loading') return { phase: 'loading' };
       if (snapshot.status !== 'ready') return { phase: 'unavailable' };
       const user = snapshot.user;
+      const fields = webApiFields(snapshot);
+      const value = snapshot.value;
       return {
         phase: 'ready',
-        baseURL: typeof snapshot.value?.baseURL === 'string' ? snapshot.value.baseURL : '',
-        apiKeyEnv: typeof snapshot.value?.apiKeyEnv === 'string' && snapshot.value.apiKeyEnv ? snapshot.value.apiKeyEnv : WEB_SEARCH_DEFAULT_REF,
+        fields,
+        baseURL: typeof value?.[fields.baseURL] === 'string' ? value[fields.baseURL] : '',
+        apiKeyEnv: typeof value?.[fields.apiKeyEnv] === 'string' && value[fields.apiKeyEnv] ? value[fields.apiKeyEnv] : WEB_SEARCH_DEFAULT_REF,
         // 与宿主表单同一口径：用户层里"有这个键"才算覆盖，不比较值
-        overridden: user !== undefined && user !== null && Object.prototype.hasOwnProperty.call(user, 'baseURL'),
-        keyRefOverridden: user !== undefined && user !== null && Object.prototype.hasOwnProperty.call(user, 'apiKeyEnv'),
+        overridden: user !== undefined && user !== null && Object.prototype.hasOwnProperty.call(user, fields.baseURL),
+        keyRefOverridden: user !== undefined && user !== null && Object.prototype.hasOwnProperty.call(user, fields.apiKeyEnv),
         writable: snapshot.writable !== false,
       };
     }

@@ -14,7 +14,8 @@ import { webcrypto } from 'node:crypto';
 
 const SOURCE = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
 /** 宿主按 npm 包名登记客户端模块、寻址插件页卡片；行 id 则沿用改作用域包之前的名字。 */
-const PACKAGE_NAME = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).name;
+const PACKAGE = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const PACKAGE_NAME = PACKAGE.name;
 const ROW_ID = 'dsh-tavily-search';
 const NAMESPACE = 'settings.dsh-tavily-search';
 
@@ -181,9 +182,13 @@ const SHIM_REF = 'DSH_TAVILY_SEARCH_PLACEHOLDER';
 /** 本插件的两个接口地址（与 lib/config.js 默认值一致）。 */
 const ENDPOINT = 'http://127.0.0.1:8787/v1';
 const API_ENDPOINT = 'http://127.0.0.1:8787/v1/tools';
+/** webModel 输出的字段对：旧版 baseURL / apiKeyEnv，0.3.0 的 web-deepseek-api 用 search*。 */
+const LEGACY_FIELDS = { baseURL: 'baseURL', apiKeyEnv: 'apiKeyEnv' };
+const SEARCH_API_FIELDS = { baseURL: 'searchBaseURL', apiKeyEnv: 'searchApiKeyEnv' };
 /** 完整接入后的网页搜索快照（旧版 Messages 协议）：接口地址与凭据引用都由本插件覆盖，占位凭据有值。 */
 const WIRED_WEB = {
   phase: 'ready',
+  fields: LEGACY_FIELDS,
   baseURL: ENDPOINT,
   apiKeyEnv: SHIM_REF,
   overridden: true,
@@ -191,8 +196,10 @@ const WIRED_WEB = {
   writable: true,
   keyConfigured: true,
 };
-/** 完整接入后的新版 Search API 快照（web-deepseek-api）：只有基础地址不同。 */
+/** 完整接入后的新版 Search API 快照（旧版 web-deepseek-api 字段）。 */
 const WIRED_API = { ...WIRED_WEB, baseURL: API_ENDPOINT };
+/** 0.3.0 的 web-deepseek-api：baseURL / apiKeyEnv 已拆成 searchBaseURL / searchApiKeyEnv。 */
+const WIRED_API_03 = { ...WIRED_API, fields: SEARCH_API_FIELDS };
 /** 部署默认（base 层）的提供方选择，与 DSH 自带 bundle 一致。 */
 const SELECTION_BASE = { searchProvider: 'deepseek-official', fetchProvider: 'http' };
 /** 旧版 Messages 搜索的选择（开关关闭时的状态）。 */
@@ -253,7 +260,7 @@ test('字典：值全是字符串，中英文 key 一致', () => {
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
 });
 
-test('卡片注册到两个 slot，key 逐字等于包名与行 id', () => {
+test('卡片注册到两个 slot，key 逐字等于包名与行 id；宿主 UI 组件声明为 external', () => {
   const { cards, module } = boot();
   assert.deepEqual(
     cards.map((card) => [card.spec.name, card.spec.key]),
@@ -264,6 +271,8 @@ test('卡片注册到两个 slot，key 逐字等于包名与行 id', () => {
   );
   assert.equal(module.name, 'dsh-tavily-search-client');
   assert.deepEqual(module.inject, ['slots', 'locale', 'remote', 'remote.credentials', 'configForms']);
+  // 0.3.0 的模块加载器只保证预加载 external 列表里的模块，未声明时可能退化成普通输入框
+  assert.deepEqual(PACKAGE.dsh.client.external, ['@deepseek-ai/dsh-client-ui-primitives']);
 });
 
 test('注入给卡片的 api 只有写凭据与描述的能力，没有读值路径', async () => {
@@ -440,6 +449,31 @@ test('wireWebSearch（新版 Search API）：写基础地址与占位凭据，�
   ]);
 });
 
+test('wireWebSearch（DSH 0.3.0 web-deepseek-api）：改读写 searchBaseURL 与 searchApiKeyEnv', async () => {
+  const { module } = boot();
+  const calls = [];
+  const api = {
+    describe: async () => ({ ok: true, value: { [SHIM_REF]: { configured: true } } }),
+    setKey: async () => ({ ok: true }),
+    apiForm: {
+      getSnapshot: () => ({ status: 'ready', value: { searchBilling: 'auto', fetchBilling: 'auto' }, user: {}, writable: true }),
+      mutate: async (ops) => (calls.push(['web-deepseek-api', ops]), true),
+    },
+    selectionForm: { mutate: async (ops) => (calls.push(['web', ops]), true) },
+  };
+  assert.equal(await module.wireWebSearch(api, { mode: 'api', endpoint: ENDPOINT, apiEndpoint: API_ENDPOINT, selection: API_SELECTION }), true);
+  assert.deepEqual(calls, [
+    [
+      'web-deepseek-api',
+      [
+        { op: 'set', path: ['searchApiKeyEnv'], value: SHIM_REF },
+        { op: 'set', path: ['searchBaseURL'], value: API_ENDPOINT },
+      ],
+    ],
+    ['web', [{ op: 'unset', path: ['fetchProvider'] }]],
+  ]);
+});
+
 test('restoreWebSearch：只撤销本插件写的覆盖，撤销凭据引用后删掉占位凭据；没东西可撤销时不写', async () => {
   const { module } = boot();
   const calls = [];
@@ -497,6 +531,27 @@ test('restoreWebSearch（新版）：撤销 Search API 覆盖，并把抓取提�
   calls.length = 0;
   await module.restoreWebSearch({ ...api, selectionForm: undefined }, owned, API_WIRED_SELECTION);
   assert.deepEqual(calls.map(([name]) => name), ['web-deepseek-api', 'unsetKey']);
+});
+
+test('restoreWebSearch（DSH 0.3.0）：按 searchBaseURL / searchApiKeyEnv 撤销覆盖', async () => {
+  const { module } = boot();
+  const calls = [];
+  const api = {
+    unsetKey: async (ref) => (calls.push(['unsetKey', ref]), { ok: true }),
+    apiForm: { mutate: async (ops) => (calls.push(['web-deepseek-api', ops]), true) },
+  };
+  const owned = {
+    messages: { fields: LEGACY_FIELDS, web: false, webKeyRef: false },
+    api: { fields: SEARCH_API_FIELDS, web: true, webKeyRef: true },
+    any: true,
+    deletePlaceholder: true,
+    restoreFetch: false,
+  };
+  assert.equal(await module.restoreWebSearch(api, owned, API_WIRED_SELECTION), true);
+  assert.deepEqual(calls, [
+    ['web-deepseek-api', [{ op: 'unset', path: ['searchBaseURL'] }, { op: 'unset', path: ['searchApiKeyEnv'] }]],
+    ['unsetKey', SHIM_REF],
+  ]);
 });
 
 test('网页搜索插件未加载 / 设置只读', () => {
@@ -636,11 +691,53 @@ test('webModel：按用户层"有没有这个键"判断覆盖，缺省凭据引�
   assert.deepEqual(module.webModel({ status: 'unavailable' }), { phase: 'unavailable' });
   assert.deepEqual(
     module.webModel({ status: 'ready', value: { baseURL: 'http://x/v1' }, user: { baseURL: 'http://x/v1' }, writable: true }),
-    { phase: 'ready', baseURL: 'http://x/v1', apiKeyEnv: 'DEEPSEEK_API_KEY', overridden: true, keyRefOverridden: false, writable: true },
+    {
+      phase: 'ready',
+      fields: LEGACY_FIELDS,
+      baseURL: 'http://x/v1',
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      overridden: true,
+      keyRefOverridden: false,
+      writable: true,
+    },
   );
   assert.equal(module.webModel({ status: 'ready', value: { apiKeyEnv: SHIM_REF }, user: { apiKeyEnv: SHIM_REF } }).keyRefOverridden, true);
   assert.equal(module.webModel({ status: 'ready', value: {}, user: {}, writable: true }).overridden, false);
   assert.equal(module.webModel({ status: 'ready', value: { apiKeyEnv: 'K' }, writable: false }).apiKeyEnv, 'K');
+});
+
+test('webModel（DSH 0.3.0）：web-deepseek-api 改用 searchBaseURL / searchApiKeyEnv', () => {
+  const { module } = boot();
+  const model = module.webModel({
+    status: 'ready',
+    value: { searchBilling: 'auto', fetchBilling: 'auto', searchBaseURL: API_ENDPOINT, searchApiKeyEnv: SHIM_REF },
+    user: { searchBaseURL: API_ENDPOINT, searchApiKeyEnv: SHIM_REF },
+    writable: true,
+  });
+  assert.deepEqual(model, {
+    phase: 'ready',
+    fields: SEARCH_API_FIELDS,
+    baseURL: API_ENDPOINT,
+    apiKeyEnv: SHIM_REF,
+    overridden: true,
+    keyRefOverridden: true,
+    writable: true,
+  });
+  // 只配了搜索基础地址：凭据引用回落 DEEPSEEK_API_KEY（与 0.3.0 的解析规则一致）
+  const partial = module.webModel({
+    status: 'ready',
+    value: { searchBilling: 'auto', searchBaseURL: API_ENDPOINT },
+    user: { searchBaseURL: API_ENDPOINT },
+  });
+  assert.equal(partial.apiKeyEnv, 'DEEPSEEK_API_KEY');
+  assert.equal(partial.keyRefOverridden, false);
+  // 用户层只写了旧字段时，不能算成新字段的覆盖
+  const staleUser = module.webModel({
+    status: 'ready',
+    value: { searchBilling: 'auto' },
+    user: { baseURL: ENDPOINT },
+  });
+  assert.equal(staleUser.overridden, false);
 });
 
 /** 「插件更新」区块的基准状态：宿主有官方更新接口、列出了兼容新版本，没有进行中的任务。 */
@@ -1178,8 +1275,8 @@ test('清除插件数据二次确认：列出要删的 key 数与接口恢复，
   const targets = calls[0][1];
   assert.deepEqual(targets.refs, ['TAVILY_API_KEY', 'TAVILY_API_KEY_3']);
   assert.equal(targets.readOnly, 1);
-  assert.deepEqual(targets.owned.messages, { web: true, webKeyRef: true });
-  assert.deepEqual(targets.owned.api, { web: false, webKeyRef: false });
+  assert.deepEqual(targets.owned.messages, { fields: LEGACY_FIELDS, web: true, webKeyRef: true });
+  assert.deepEqual(targets.owned.api, { fields: LEGACY_FIELDS, web: false, webKeyRef: false });
 });
 
 test('purgePluginData：逐个删 key、单个失败不打断，接口指向本插件时恢复默认', async () => {
@@ -1462,13 +1559,36 @@ test('清除插件数据（新版接入）：撤销 Search API 覆盖，并把�
   });
   const targets = module.purgeTargets(model, ENDPOINT, API_ENDPOINT);
   assert.equal(targets.refs.length, 0);
-  assert.deepEqual(targets.owned.api, { web: true, webKeyRef: true });
+  assert.deepEqual(targets.owned.api, { fields: LEGACY_FIELDS, web: true, webKeyRef: true });
   assert.equal(targets.owned.restoreFetch, true);
   const result = await module.purgePluginData({ api, targets });
   assert.equal(result.restored, true);
   assert.deepEqual(calls, [
     ['web-deepseek-api', [{ op: 'unset', path: ['baseURL'] }, { op: 'unset', path: ['apiKeyEnv'] }]],
     ['web', [{ op: 'set', path: ['fetchProvider'], value: 'deepseek-fetch-api' }]],
+    ['unsetKey', SHIM_REF],
+  ]);
+});
+
+test('清除插件数据（DSH 0.3.0）：撤销 search* 覆盖', async () => {
+  const { module } = boot();
+  const calls = [];
+  const api = {
+    unsetKey: async (ref) => (calls.push(['unsetKey', ref]), { ok: true }),
+    apiForm: { mutate: async (ops) => (calls.push(['web-deepseek-api', ops]), true) },
+  };
+  const model = readyModel({
+    keys: { phase: 'ready', slots: slots([]) },
+    web: { phase: 'ready', baseURL: '', overridden: false, writable: true },
+    api: WIRED_API_03,
+    selection: API_WIRED_SELECTION,
+  });
+  const targets = module.purgeTargets(model, ENDPOINT, API_ENDPOINT);
+  assert.deepEqual(targets.owned.api, { fields: SEARCH_API_FIELDS, web: true, webKeyRef: true });
+  const result = await module.purgePluginData({ api, targets });
+  assert.equal(result.restored, true);
+  assert.deepEqual(calls, [
+    ['web-deepseek-api', [{ op: 'unset', path: ['searchBaseURL'] }, { op: 'unset', path: ['searchApiKeyEnv'] }]],
     ['unsetKey', SHIM_REF],
   ]);
 });

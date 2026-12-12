@@ -51,13 +51,16 @@ export function json(res, status, body) {
 /**
  * 面板路由的准入检查：返回拒绝用的 HTTP 状态码，放行返回 undefined。
  *
- * 宿主 webServer 本身不鉴权，插件路由默认对任何连得上端口的请求开放。有 connection 服务时
- * 沿用宿主 /api 与 open-in-app 的同一道关：Host/Origin 校验（防 DNS 重绑定与跨站）加浏览器会话
- * Cookie（桌面端由 Electron 转发请求时附上）。没有 connection 的旧组合退回本地规则：对端必须是
- * 回环地址，带 Origin 时必须与 Host 同源——只放行"任意 loopback 来源"会让本机其他端口的网页也能调，
- * 例如反复调 test 路由消耗 Tavily 额度。
+ * DSH 0.3.0 起 webServer 默认按 `auth: 'required'` 履行鉴权，通过后把已认证的 peer 作为
+ * handler 第 3 个参数透传（Host/Origin 与浏览器会话 Cookie 已由 `webserver/authorize` 处理）；
+ * 拿到 peer 就只需再看会话是否在请求途中被中止。DSH 0.2.x 沿用 connection 服务的同一道关；
+ * 更旧的组合退回本地规则：对端必须是回环地址，带 Origin 时必须与 Host 同源——只放行
+ * "任意 loopback 来源"会让本机其他端口的网页也能调，例如反复调 test 路由消耗 Tavily 额度。
  */
-export function requestRejection(req, connection) {
+export function requestRejection(req, connection, peer) {
+  if (peer !== undefined && peer !== null && typeof peer === 'object') {
+    return peer.signal?.aborted ? 401 : undefined;
+  }
   if (typeof connection?.requestRejection === 'function') return connection.requestRejection(req);
   if (!isLoopbackAddress(req.socket?.remoteAddress)) return 403;
   if (req.headers?.['sec-fetch-site'] === 'cross-site') return 403;
@@ -298,9 +301,9 @@ export function registerPanelRoutes(
     }
 
     /** 准入校验与异常兜底：各路由共用。 */
-    const guard = (handler) => async (req, res) => {
-      // connection 每次现取：它与 webServer 谁先挂上不确定。
-      const rejection = requestRejection(req, resolveConnection(ctx));
+    const guard = (handler) => async (req, res, peer) => {
+      // connection 每次现取：它与 webServer 谁先挂上不确定；0.3.0 起 peer 已由宿主鉴权并透传。
+      const rejection = requestRejection(req, resolveConnection(ctx), peer);
       if (rejection !== undefined) {
         json(res, rejection, { ok: false, reason: rejection === 401 ? 'unauthorized' : 'origin-not-trusted' });
         return;
@@ -317,7 +320,10 @@ export function registerPanelRoutes(
       }
     };
 
-    ctx.effect(() => {
+    // 路由的生命周期绑在注入回来的 scoped 上：webServer 重载会先释放旧 scope，
+    // 旧路由随 effect 清理，重新 mount 时同一路径不会重复注册。
+    const scope = typeof scoped?.effect === 'function' ? scoped : ctx;
+    scope.effect(() => {
       const disposeStatus = webServer.register({
         kind: 'exact',
         path: STATUS_PATH,
