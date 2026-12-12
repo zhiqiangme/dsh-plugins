@@ -335,6 +335,16 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   cardSlots[1] = exports.normalizeDraft(formState.value);
 
   const closedTree = renderTree(fakeReact.createElement(exports.AutoReviewCard, { t, api }));
+  // 宿主已显示插件名称、版本与介绍，卡片从页签和模型操作开始。
+  assert.equal(closedTree.children[0].props.className, 'dsm-ar-nav');
+  const [modelPanel] = findAll(closedTree, (n) => n.props?.role === 'tabpanel' && !n.props.hidden);
+  const [modelSection, defaults, recent] = modelPanel.children;
+  const [controls] = findAll(modelSection, (n) => n.props?.className === 'dsm-ar-select-row');
+  assert.equal(controls.children[0].props.className, 'dsm-ar-picker');
+  assert.deepEqual(controls.children.slice(1).map((button) => button.children.at(-1)), ['refreshModels', 'testBtn']);
+  assert.equal(findAll(defaults, (n) => n.props?.role === 'switch').length, 1);
+  assert.match(recent.props.className, /dsm-ar-recent/);
+  assert.equal(findAll(closedTree, (n) => n.children?.includes('reload')).length, 0);
   // 确认整棵树中不存在任何原生 <select>
   assert.equal(findAll(closedTree, (n) => n.type === 'select').length, 0);
   // 确认三个分段控制器（思考强度、审查范围、拒绝处理）全部渲染为 radiogroup
@@ -344,6 +354,7 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   // 点击模型选择器触发按钮，验证自定义弹层与搜索框（>4 个模型）正常展开并能选中模型
   const trigger = findAll(closedTree, (n) => n.props?.id === 'dsm-ar-model')[0];
   assert.ok(trigger, '应渲染自定义 ModelPicker 触发按钮');
+  assert.equal(trigger.props.title, 'magpie / group/model-free');
   assert.equal(trigger.props['aria-expanded'], false);
   trigger.props.onClick();
 
@@ -361,6 +372,7 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   assert.equal(findAll(afterSelect, (n) => n.props?.role === 'listbox').length, 0);
   assert.equal(cardSlots[1].provider, '');
   assert.equal(cardSlots[1].model, '');
+  assert.equal(findAll(afterSelect, (n) => n.children?.includes('reload')).length, 1);
 });
 
 test('真实 Cordis：模型目录优先接入 remote.models.catalog，旧宿主降级 remote.session.modelCatalog', async () => {

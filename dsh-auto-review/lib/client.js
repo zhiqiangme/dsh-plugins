@@ -86,34 +86,37 @@ window.__ModuleLoader__.load({
 [data-question-scroll] > div:has(+ .dsm-ar-review-toggle) > h2::first-line{font-size:16px;font-weight:500;color:var(--dsw-alias-label-primary,inherit)}
 [data-plugin-detail="@zhiqiangme/dsh-auto-review"] section[data-plugin-config]{order:-1}
 .dsm-ar-card,.dsm-ar-picker-menu{--dsm-ar-accent:var(--dsw-alias-state-business-primary,#5686fe);--dsm-ar-text:var(--dsw-alias-label-primary,#e6e6e6);--dsm-ar-muted:var(--dsw-alias-label-secondary,#c6c9d0);--dsm-ar-faint:var(--dsw-alias-label-tertiary,#999);--dsm-ar-line:var(--dsw-alias-border-l2,#36373b);--dsm-ar-line-soft:var(--dsw-alias-border-l1,#ffffff0f);--dsm-ar-line-strong:var(--dsw-alias-border-l3,#4b4d54);--dsm-ar-surface:var(--dsw-alias-bg-layer-2,#25262b);--dsm-ar-base:var(--dsw-alias-bg-base,#1b1c20);--dsm-ar-raised:var(--dsw-alias-button-elevated-fill,var(--dsw-alias-bg-layer-3,#34363e));--dsm-ar-fill:var(--dsw-alias-interactive-bg-hover,#ffffff12);--dsm-ar-hover:var(--dsw-alias-interactive-bg-hover,#ffffff14);--dsm-ar-hover-strong:var(--dsw-alias-interactive-bg-active,#ffffff1f);--dsm-ar-ok:var(--dsw-alias-state-success-primary,#3fb950);--dsm-ar-warn:var(--dsw-alias-state-warn-primary,#f59e0b);--dsm-ar-error:var(--dsw-alias-state-error-primary,#d92d20);--dsm-ar-ease:cubic-bezier(.2,.8,.2,1);--dsm-ar-spring:cubic-bezier(.34,1.56,.64,1);box-sizing:border-box;color:var(--dsm-ar-text);font-size:13px;line-height:1.55}
-.dsm-ar-card{min-width:0;border:1px solid var(--dsm-ar-line);border-radius:12px;background:var(--dsm-ar-surface)}
+.dsm-ar-card{container:dsm-ar / inline-size;min-width:0;border:1px solid var(--dsm-ar-line);border-radius:12px;background:var(--dsm-ar-surface)}
 .dsm-ar-card *,.dsm-ar-picker-menu *{box-sizing:border-box}
-.dsm-ar-head{padding:18px 20px 14px}
-.dsm-ar-title{color:var(--dsm-ar-text);font-size:16px;font-weight:600;line-height:1.4}
 .dsm-ar-desc{margin:4px 0 0;color:var(--dsm-ar-muted);font-size:12px;line-height:1.5}
-.dsm-ar-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.dsm-ar-chip{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border:0;border-radius:999px;background:var(--dsm-ar-hover);color:var(--dsm-ar-muted);font:inherit;font-size:12px;line-height:20px;cursor:pointer;transition:color .15s ease,background-color .15s ease}
-.dsm-ar-chip:hover{color:var(--dsm-ar-text);background:var(--dsm-ar-hover-strong)}
-.dsm-ar-chip b{color:var(--dsm-ar-text);font-weight:500}
-.dsm-ar-chip-dot{flex:none;width:6px;height:6px;border-radius:50%;color:var(--dsm-ar-faint);background:currentColor}
-.dsm-ar-chip[data-tone=ok] .dsm-ar-chip-dot{color:var(--dsm-ar-ok)}
-.dsm-ar-chip[data-tone=warn] .dsm-ar-chip-dot{color:var(--dsm-ar-warn)}
-.dsm-ar-chip[data-tone=error] .dsm-ar-chip-dot{color:var(--dsm-ar-error)}
-.dsm-ar-new{color:var(--dsm-ar-accent)}
-.dsm-ar-tabs{display:flex;gap:2px;padding:0 10px;box-shadow:inset 0 -1px 0 var(--dsm-ar-line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-.dsm-ar-tab{appearance:none;position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 10px 9px;border:0;background:transparent;color:var(--dsm-ar-muted);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;transition:color .15s ease}
+.dsm-ar-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 20px 0 10px;box-shadow:inset 0 -1px 0 var(--dsm-ar-line)}
+.dsm-ar-ready{display:inline-flex;align-items:center;gap:7px;font-size:12px;white-space:nowrap;color:var(--dsm-ar-muted)}
+.dsm-ar-ready::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--dsm-ar-ok)}
+.dsm-ar-ready[data-tone=warn]::before{background:var(--dsm-ar-warn)}
+.dsm-ar-tabs{display:flex;gap:6px;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.dsm-ar-tab{appearance:none;position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;padding:14px 10px;border:0;background:transparent;color:var(--dsm-ar-muted);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;transition:color .15s ease}
 .dsm-ar-tab:hover,.dsm-ar-tab[aria-selected=true]{color:var(--dsm-ar-text)}
 .dsm-ar-tab[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;background:var(--dsm-ar-text)}
 .dsm-ar-tab:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:-2px}
-.dsm-ar-chip:focus-visible,.dsm-ar-btn:focus-visible,.dsm-ar-switch:focus-visible,.dsm-ar-seg-btn:focus-visible,.dsm-ar-picker-trigger:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
+.dsm-ar-btn:focus-visible,.dsm-ar-switch:focus-visible,.dsm-ar-seg-btn:focus-visible,.dsm-ar-picker-trigger:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
 .dsm-ar-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsm-ar-warn)}
 .dsm-ar-mark[data-tone=accent]{background:var(--dsm-ar-accent)}
 .dsm-ar-panel{min-width:0;padding:16px 20px 20px}
 .dsm-ar-section+.dsm-ar-section{margin-top:18px;border-top:1px solid var(--dsm-ar-line);padding-top:16px}
 .dsm-ar-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .dsm-ar-section-title{color:var(--dsm-ar-text);font-size:14px;font-weight:600;line-height:1.5}
-.dsm-ar-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.dsm-ar-row-text{flex:1;min-width:200px}
+.dsm-ar-model-panel{padding-block:20px}
+.dsm-ar-model-panel .dsm-ar-setting-hint{margin:4px 0 0;overflow-wrap:anywhere}
+.dsm-ar-model-panel .dsm-ar-setting-row{flex-wrap:wrap;padding:16px 0 0;gap:10px}
+.dsm-ar-model-panel .dsm-ar-setting-control{max-width:100%}
+.dsm-ar-default{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}
+.dsm-ar-default .dsm-ar-setting-copy{min-width:0}
+.dsm-ar-recent{display:flex;align-items:baseline;gap:6px 18px;flex-wrap:wrap}
+.dsm-ar-recent .dsm-ar-line{margin:0;overflow-wrap:anywhere;word-break:normal}
+.dsm-ar-recent .dsm-ar-section-title{font-size:13px}
+.dsm-ar-outcome{font-weight:500;color:var(--dsm-ar-muted)}
+.dsm-ar-outcome[data-result=allow]{color:var(--dsm-ar-ok)}
+.dsm-ar-outcome:is([data-result=error],[data-result=invalid],[data-result=timeout],[data-result=deny]){color:var(--dsm-ar-warn)}
 .dsm-ar-setting-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--dsm-ar-line-soft)}
 .dsm-ar-setting-row:first-of-type{padding-top:8px}
 .dsm-ar-setting-row:last-child{border-bottom:0;padding-bottom:0}
@@ -127,8 +130,6 @@ window.__ModuleLoader__.load({
 .dsm-ar-subrows[data-disabled=true]{opacity:.52}
 .dsm-ar-subrows .dsm-ar-setting-row{padding:10px 0}
 .dsm-ar-subrows .dsm-ar-setting-row:last-child{padding-bottom:10px}
-.dsm-ar-field{display:grid;gap:6px;margin-top:12px}
-.dsm-ar-label{color:var(--dsm-ar-text);font-size:13px;font-weight:500}
 .dsm-ar-input{width:100%;max-width:520px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);color:var(--dsm-ar-text);padding:7px 11px;min-height:36px;transition:border-color .15s,box-shadow .15s}
 .dsm-ar-input:hover:not(:disabled){border-color:var(--dsm-ar-line-strong)}
 .dsm-ar-input:focus{outline:none;border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
@@ -141,9 +142,10 @@ window.__ModuleLoader__.load({
 .dsm-ar-num-input::-webkit-inner-spin-button,.dsm-ar-num-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .dsm-ar-num-input:disabled{cursor:not-allowed}
 .dsm-ar-num-unit{color:var(--dsm-ar-faint);font-size:12px;user-select:none}
-.dsm-ar-select-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dsm-ar-select-row .dsm-ar-picker{flex:1;min-width:240px;max-width:520px}
-.dsm-ar-select-row .dsm-ar-btn-refresh{min-height:36px;padding:0 12px}
+.dsm-ar-select-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:stretch;gap:8px;margin-top:12px}
+.dsm-ar-select-row .dsm-ar-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px}
+.dsm-ar-select-row .dsm-ar-btn-test{color:var(--dsm-ar-accent);background:color-mix(in srgb,var(--dsm-ar-accent) 10%,transparent);border-color:transparent}
+.dsm-ar-select-row .dsm-ar-btn-test:hover:not(:disabled){color:var(--dsm-ar-accent);background:color-mix(in srgb,var(--dsm-ar-accent) 17%,transparent)}
 /* 自定义模型下拉选择器：复刻 DSH 原生 ModelSelect 弹层材质与交互，彻底替代系统原生 <select>。 */
 .dsm-ar-picker{position:relative;min-width:0}
 .dsm-ar-picker-trigger{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:36px;padding:6px 10px 6px 12px;border:1px solid var(--dsm-ar-line);border-radius:8px;background:var(--dsm-ar-base);color:var(--dsm-ar-text);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
@@ -154,6 +156,7 @@ window.__ModuleLoader__.load({
 .dsm-ar-picker-primary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--dsm-ar-text)}
 .dsm-ar-picker-tag{flex:none;display:inline-flex;align-items:center;padding:0 6px;border-radius:5px;background:var(--dsm-ar-hover);color:var(--dsm-ar-muted);font-size:11px;font-weight:500;line-height:18px;white-space:nowrap}
 .dsm-ar-picker-tag.is-warn{color:var(--dsm-ar-warn);background:color-mix(in srgb,var(--dsm-ar-warn) 14%,transparent)}
+.dsm-ar-picker-value .dsm-ar-picker-tag{max-width:45%;overflow:hidden;text-overflow:ellipsis;display:block}
 .dsm-ar-picker-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsm-ar-faint);font-size:12px}
 .dsm-ar-picker-chevron{flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--dsm-ar-faint);transition:transform .18s var(--dsm-ar-ease),color .15s ease}
 .dsm-ar-picker-trigger:hover:not(:disabled) .dsm-ar-picker-chevron,.dsm-ar-picker-trigger[aria-expanded=true] .dsm-ar-picker-chevron{color:var(--dsm-ar-muted)}
@@ -200,7 +203,6 @@ window.__ModuleLoader__.load({
 .dsm-ar-switch:active:not(:disabled)::before{width:20px}
 .dsm-ar-switch:checked:active:not(:disabled)::before{transform:translateX(12px)}
 .dsm-ar-switch:disabled{opacity:.45;cursor:not-allowed}
-.dsm-ar-check{display:flex;align-items:center;gap:8px;color:var(--dsm-ar-text);font-size:13px;cursor:pointer}
 .dsm-ar-hint{margin:6px 0 0;color:var(--dsm-ar-faint);font-size:12px;line-height:1.6}
 .dsm-ar-line{margin:6px 0 0;color:var(--dsm-ar-faint);font-size:12px;line-height:1.6;word-break:break-all}
 .dsm-ar-line strong{color:var(--dsm-ar-muted);font-weight:500}
@@ -234,7 +236,25 @@ window.__ModuleLoader__.load({
 .dsm-ar-status[data-tone=error]::before{background:var(--dsm-ar-error)}
 .dsm-ar-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .dsm-ar-install-spec{width:100%;margin-top:8px;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace)}
-@media(max-width:640px){.dsm-ar-head,.dsm-ar-panel,.dsm-ar-foot{padding-left:14px;padding-right:14px}.dsm-ar-setting-row{flex-wrap:wrap}}
+/* 宿主侧栏宽度可调，布局应随插件卡片的实际宽度切换。 */
+@container dsm-ar (max-width:640px){
+  .dsm-ar-panel,.dsm-ar-foot{padding-inline:14px}
+  .dsm-ar-nav{padding:0 14px 0 4px}
+  .dsm-ar-tabs{gap:0}
+  .dsm-ar-setting-row{flex-wrap:wrap}
+  .dsm-ar-setting-control{max-width:100%}
+  .dsm-ar-select-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dsm-ar-select-row .dsm-ar-picker{grid-column:1/-1}
+  .dsm-ar-select-row .dsm-ar-btn{padding:0 6px}
+}
+@container dsm-ar (max-width:520px){
+  .dsm-ar-ready{display:none}
+  .dsm-ar-foot{gap:8px}
+  .dsm-ar-status[data-tone=idle]{flex-basis:auto}
+  .dsm-ar-actions{gap:6px}
+  .dsm-ar-tab{font-size:12px}
+  .dsm-ar-recent{flex-direction:column}
+}
 @keyframes dsm-ar-rise{from{opacity:0;transform:translateY(6px)}}
 @keyframes dsm-ar-pop-down{from{opacity:0;transform:translateY(-4px) scale(.985)}}
 @keyframes dsm-ar-pop-up{from{opacity:0;transform:translateY(4px) scale(.985)}}
@@ -256,23 +276,16 @@ window.__ModuleLoader__.load({
       showReviewDetails: '查看指令和参数',
       hideReviewDetails: '收起指令和参数',
       title: '自动审查增强',
-      description: '为 DSH 内置「自动审查」图形化切换审查模型、设为新会话默认模式，并支持敏感过滤与拒绝询问。',
       summary: '图形化配置自动审查模型，并将新会话默认模式设为自动审查。',
       tabModel: '模型与默认模式',
       tabPolicy: '审查策略与拦截',
       tabPlugin: '插件更新',
-      chipAutoReady: '内置自动审查已就绪',
-      chipAutoMissing: '内置自动审查未启用',
-      chipDefaultOn: '新会话默认：自动审查',
-      chipDefaultOff: '新会话默认：沿用 DSH 设置',
-      chipModelFollow: '审查模型：跟随主模型',
-      chipModelCustom: '审查模型：{model}',
-      defaultSectionTitle: '新会话默认权限模式',
-      defaultSwitchLabel: '新建主会话默认使用「自动审查」',
-      defaultSwitchHint: '开启后，新建的空白主会话会自动切为自动审查（auto）；不影响恢复的历史会话、Fork 会话、侧边对话或子代理。',
-      defaultAutoMissingHint: '未检测到内置「自动审查」（@deepseek-ai/dsh-experimental-auto-review）处于启用状态；启用前新建会话将安全回退到 DSH 原默认模式（{fallback}）。',
-      defaultFallbackNote: '宿主原默认权限：{fallback}（仅在关闭本开关或内置自动审查停用时生效）。',
-      modelSectionTitle: '自动审查模型',
+      chipAutoReady: '内置审查已就绪',
+      chipAutoMissing: '内置审查未启用',
+      defaultSwitchLabel: '新会话默认开启自动审查',
+      defaultSwitchHint: '仅影响新建的空白主会话。',
+      defaultAutoMissingHint: '内置自动审查未启用，新会话将使用 {fallback}。',
+      defaultFallbackNote: '关闭后使用 DSH 默认权限（{fallback}）。',
       modelLabel: '审查模型',
       followMain: '跟随当前会话主模型（默认）',
       followMainShort: '跟随当前会话主模型',
@@ -285,26 +298,25 @@ window.__ModuleLoader__.load({
       modelSearchEmpty: '未找到匹配的模型',
       providerAccount: 'DeepSeek 账号',
       unlistedModel: '{provider} / {model}（不在当前模型列表）',
-      modelHint: '默认跟随当前会话正在使用的主模型；指定后仅影响自动审查请求，不影响主对话与子代理。不内置也不下载本地小模型。',
-      effortLabel: '思考强度（可选）',
+      modelHint: '仅用于审查工具调用，不影响主对话和子代理。',
+      effortLabel: '思考强度',
       effortDefault: '跟随目标模型默认',
       effortDefaultShort: '模型默认',
-      effortHint: '对支持思考强度的审查模型，可调低思考档位以加快审查速度、节省费用。',
+      effortHint: '调低强度可缩短审查时间。',
       refreshModels: '刷新列表',
       refreshingModels: '刷新中…',
-      modelsLoading: '正在加载 DSH 模型目录…',
       modelsError: '无法读取可用模型列表：{reason}',
       modelsPartial: '部分提供商暂不可用，模型列表可能不完整。',
       modelsEmpty: '当前没有可用的已配置模型，请先在「设置 → 模型」中配置提供商。',
-      testBtn: '测试审查模型',
+      testBtn: '测试模型',
       testingBtn: '测试中…',
-      testHint: '使用当前页面所选模型（无需先保存）发送一次最小无害测试，验证连通性、耗时与 DSH 严格 JSON 协议兼容性。',
+      testHint: '用当前选择发送一次测试请求，无需先保存。',
       testOk: '测试通过：{provider} / {model}（{ms} ms）→ {decision}',
       testFailed: '测试失败（{provider} / {model}，{ms} ms）：{reason}',
       testFailedNoRoute: '测试失败：{reason}',
-      lastReviewTitle: '最近一次自动审查',
-      lastReviewLine: '{time} · {route} · {outcome} · {ms} ms',
-      lastReviewNone: '本次运行尚未记录到自动审查调用。',
+      lastReviewTitle: '最近审查',
+      lastReviewLine: '{time}  ·  {route}  ·  {ms} ms',
+      lastReviewNone: '本次运行暂无审查记录',
       outcomeAllow: '放行',
       outcomeDeny: '拒绝',
       outcomeSkipped: '范围过滤直接放行',
@@ -335,12 +347,12 @@ window.__ModuleLoader__.load({
       timeoutLabel: '审查超时保护',
       timeoutUnit: 'ms',
       timeoutHint: '默认等待 10 秒（10000 毫秒）。超时后自动中止审查请求。设为 0 表示不限时。',
-      statusClean: '设置与已保存内容一致（保存后即时生效，无需重启 DSH）',
+      statusClean: '已保存',
       statusDirty: '有未保存的更改',
       statusReadOnly: '当前配置为只读，无法保存。',
       statusLoading: '正在读取插件配置…',
       statusLoadError: '读取插件配置失败，请重新打开插件页。',
-      savedOk: '已保存，修改已立即生效。',
+      savedOk: '已保存，设置已生效',
       saveConflict: '未保存：配置可能已在其他页面更新，请先「重新载入」后再修改。',
       saveFailed: '保存失败：{reason}',
       resetDefaults: '恢复默认',
@@ -389,23 +401,16 @@ window.__ModuleLoader__.load({
       showReviewDetails: 'Show command and arguments',
       hideReviewDetails: 'Hide command and arguments',
       title: 'Auto Review Enhanced',
-      description: 'Configure a dedicated Auto review model in GUI, default new sessions to Auto review, and customize scope and block prompts.',
       summary: 'Pick a dedicated Auto review model and set Auto review as the default mode for new sessions.',
-      tabModel: 'Model & default',
+      tabModel: 'Model & defaults',
       tabPolicy: 'Policy & blocking',
       tabPlugin: 'Plugin update',
-      chipAutoReady: 'Built-in Auto review active',
-      chipAutoMissing: 'Built-in Auto review disabled',
-      chipDefaultOn: 'New sessions: Auto review',
-      chipDefaultOff: 'New sessions: DSH default',
-      chipModelFollow: 'Reviewer: Follow main model',
-      chipModelCustom: 'Reviewer: {model}',
-      defaultSectionTitle: 'Default permission mode for new sessions',
-      defaultSwitchLabel: 'Default newly created main sessions to Auto review',
-      defaultSwitchHint: 'Automatically switches fresh blank main sessions to Auto review (auto). Resumed, forked, side, and subagent sessions are untouched.',
-      defaultAutoMissingHint: 'Built-in Auto review (@deepseek-ai/dsh-experimental-auto-review) is not active; new sessions safely fall back to DSH default ({fallback}).',
-      defaultFallbackNote: 'Host fallback default preset: {fallback}.',
-      modelSectionTitle: 'Auto review model',
+      chipAutoReady: 'Auto review ready',
+      chipAutoMissing: 'Auto review disabled',
+      defaultSwitchLabel: 'Use Auto review for new sessions',
+      defaultSwitchHint: 'Applies only to new, blank main sessions.',
+      defaultAutoMissingHint: 'Built-in Auto review is disabled. New sessions will use {fallback}.',
+      defaultFallbackNote: ' When off, DSH uses its default permissions ({fallback}).',
       modelLabel: 'Reviewer model',
       followMain: 'Follow current session main model (default)',
       followMainShort: 'Follow session main model',
@@ -418,26 +423,25 @@ window.__ModuleLoader__.load({
       modelSearchEmpty: 'No matching models',
       providerAccount: 'DeepSeek account',
       unlistedModel: '{provider} / {model} (not in current catalog)',
-      modelHint: 'Follows the active main model by default. Selecting a model only affects Auto review requests; no local model is bundled or downloaded.',
-      effortLabel: 'Reasoning effort (optional)',
+      modelHint: 'Follows the main model by default. Your selection only affects reviews.',
+      effortLabel: 'Reasoning effort',
       effortDefault: 'Model default',
       effortDefaultShort: 'Default',
-      effortHint: 'Lower the reasoning effort on reasoning-capable models for faster, cheaper reviews.',
+      effortHint: 'Lower effort can speed up reviews.',
       refreshModels: 'Refresh list',
       refreshingModels: 'Refreshing…',
-      modelsLoading: 'Loading DSH model catalog…',
       modelsError: 'Could not load available models: {reason}',
       modelsPartial: 'Some providers are unavailable; the list may be incomplete.',
       modelsEmpty: 'No configured models are available. Configure a provider in Settings → Models first.',
-      testBtn: 'Test reviewer model',
+      testBtn: 'Test model',
       testingBtn: 'Testing…',
-      testHint: 'Runs a minimal benign dry-run review with the currently selected model (even before saving) to verify connectivity, latency, and strict DSH JSON protocol compliance.',
+      testHint: 'Test the selected model without saving.',
       testOk: 'Test passed: {provider} / {model} ({ms} ms) → {decision}',
       testFailed: 'Test failed ({provider} / {model}, {ms} ms): {reason}',
       testFailedNoRoute: 'Test failed: {reason}',
-      lastReviewTitle: 'Latest Auto review',
-      lastReviewLine: '{time} · {route} · {outcome} · {ms} ms',
-      lastReviewNone: 'No Auto review calls recorded in this session yet.',
+      lastReviewTitle: 'Last review',
+      lastReviewLine: '{time}  ·  {route}  ·  {ms} ms',
+      lastReviewNone: 'No reviews since startup',
       outcomeAllow: 'allow',
       outcomeDeny: 'deny',
       outcomeSkipped: 'skipped by scope',
@@ -468,12 +472,12 @@ window.__ModuleLoader__.load({
       timeoutLabel: 'Review timeout',
       timeoutUnit: 'ms',
       timeoutHint: 'Review requests time out after 10 seconds (10000 ms) by default. Set to 0 to disable the timeout.',
-      statusClean: 'Settings match saved values (changes apply immediately)',
+      statusClean: 'Saved',
       statusDirty: 'Unsaved changes',
       statusReadOnly: 'Settings are read-only in this deployment.',
       statusLoading: 'Loading plugin settings…',
       statusLoadError: 'Could not read plugin settings. Reopen the plugin page.',
-      savedOk: 'Saved. Changes apply immediately.',
+      savedOk: 'Saved and applied',
       saveConflict: 'Not saved: settings changed elsewhere. Reload and try again.',
       saveFailed: 'Save failed: {reason}',
       resetDefaults: 'Reset defaults',
@@ -1457,6 +1461,7 @@ window.__ModuleLoader__.load({
       };
 
       // 触发按钮当前展示文案
+      const route = parseRouteKey(selectedRouteKey);
       let triggerContent;
       if (!selectedRouteKey) {
         triggerContent = h('span', { className: 'dsm-ar-picker-value' },
@@ -1605,6 +1610,8 @@ window.__ModuleLoader__.load({
           'aria-expanded': open,
           'aria-controls': open ? menuId : undefined,
           className: 'dsm-ar-picker-trigger',
+          'aria-label': label,
+          title: selectedRouteKey ? `${route.provider} / ${route.model}` : defaultModelLabel || t('followMainShort'),
           disabled,
           onClick: () => (open ? close(false) : openMenu()),
           onKeyDown: onTriggerKeyDown,
@@ -1834,7 +1841,7 @@ window.__ModuleLoader__.load({
         && update.version.updateAvailable
         && update.operation?.state !== 'succeeded';
       const autoAvailable = hostStatus?.autoAvailable;
-      const fallbackPreset = hostStatus?.hostDefaultPreset || 'workspace-write';
+      const fallbackPreset = hostStatus?.hostDefaultPreset;
       const lastReview = hostStatus?.lastReview;
       const footerVisible = tab !== 'plugin' || dirty;
       const isModified = !sameDraft(draft, formSnapshot.value);
@@ -1845,52 +1852,43 @@ window.__ModuleLoader__.load({
             : { tone: 'idle', text: t('statusClean') });
 
       const modelPanel = h('div', {
-        key: 'panel-model', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'model',
+        key: 'panel-model', className: 'dsm-ar-panel dsm-ar-model-panel', role: 'tabpanel', hidden: tab !== 'model',
       },
       h('div', { className: 'dsm-ar-section' },
-        h('div', { className: 'dsm-ar-row' },
-          h('div', { className: 'dsm-ar-row-text' },
-            h('div', { className: 'dsm-ar-section-title' }, t('defaultSectionTitle')),
-            h('p', { className: 'dsm-ar-hint' }, t('defaultSwitchHint'))),
-          h('label', { className: 'dsm-ar-check', htmlFor: 'dsm-ar-default-auto' },
-            h('input', {
-              id: 'dsm-ar-default-auto', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
-              checked: draft.defaultAutoReview, disabled,
-              onChange: (event) => edit({ defaultAutoReview: event.target.checked }),
-            }),
-            h('span', null, t('defaultSwitchLabel')))),
-        autoAvailable === false
-          ? h('p', { className: 'dsm-ar-notice dsm-ar-notice-warn', role: 'status' }, t('defaultAutoMissingHint', { fallback: fallbackPreset }))
-          : h('p', { className: 'dsm-ar-line' }, t('defaultFallbackNote', { fallback: fallbackPreset }))),
-
-      h('div', { className: 'dsm-ar-section' },
-        h('div', { className: 'dsm-ar-section-title' }, t('modelSectionTitle')),
-        h('div', { className: 'dsm-ar-field' },
-          h('label', { className: 'dsm-ar-label', htmlFor: 'dsm-ar-model' }, t('modelLabel')),
-          h('div', { className: 'dsm-ar-select-row' },
-            h(ModelPicker, {
-              id: 'dsm-ar-model',
-              label: t('modelLabel'),
-              groups: normalizedGroups,
-              selectedRouteKey,
-              selectedModelMeta,
-              selectedGroupName,
-              defaultModelLabel,
-              unlisted,
-              disabled,
-              visible: tab === 'model',
-              onSelect: onModelSelect,
-              t,
-            }),
-            h('button', {
-              type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-refresh',
-              disabled: catalog.status === 'loading' || saving,
-              onClick: () => { void api.catalog.load(); },
-            }, catalog.status === 'loading' ? t('refreshingModels') : t('refreshModels'))),
-          h('p', { className: 'dsm-ar-hint' }, t('modelHint'))),
+        h('label', { className: 'dsm-ar-section-title', htmlFor: 'dsm-ar-model' }, t('modelLabel')),
+        h('p', { className: 'dsm-ar-setting-hint' }, t('modelHint')),
+        h('div', { className: 'dsm-ar-select-row' },
+          h(ModelPicker, {
+            id: 'dsm-ar-model',
+            label: t('modelLabel'),
+            groups: normalizedGroups,
+            selectedRouteKey,
+            selectedModelMeta,
+            selectedGroupName,
+            defaultModelLabel,
+            unlisted,
+            disabled,
+            visible: tab === 'model',
+            onSelect: onModelSelect,
+            t,
+          }),
+          h('button', {
+            type: 'button', className: 'dsm-ar-btn', disabled: catalog.status === 'loading' || saving,
+            onClick: () => { void api.catalog.load(); },
+          },
+          h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
+            h('path', { d: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })),
+          catalog.status === 'loading' ? t('refreshingModels') : t('refreshModels')),
+          h('button', {
+            type: 'button', className: 'dsm-ar-btn dsm-ar-btn-test', title: t('testHint'),
+            disabled: testing, onClick: runTest,
+          },
+          h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true },
+            h('path', { d: 'M4 2.5 13 8l-9 5.5Z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round' })),
+          testing ? t('testingBtn') : t('testBtn'))),
 
         selectedRouteKey && efforts.length > 0
-          ? h('div', { className: 'dsm-ar-setting-row', style: { marginTop: '8px', borderTop: '1px solid var(--dsm-ar-line-soft)', borderBottom: 0 } },
+          ? h('div', { className: 'dsm-ar-setting-row' },
             h('div', { className: 'dsm-ar-setting-copy' },
               h('span', { className: 'dsm-ar-setting-title' }, t('effortLabel')),
               h('span', { className: 'dsm-ar-setting-hint' }, t('effortHint'))),
@@ -1905,17 +1903,9 @@ window.__ModuleLoader__.load({
               })))
           : null,
 
-        catalog.status === 'loading' ? h('p', { className: 'dsm-ar-line', role: 'status' }, t('modelsLoading')) : null,
         catalog.status === 'error' ? h('p', { className: 'dsm-ar-notice dsm-ar-notice-error', role: 'alert' }, t('modelsError', { reason: catalog.error || '' })) : null,
         catalog.failures.length > 0 ? h('p', { className: 'dsm-ar-line' }, t('modelsPartial')) : null,
         catalog.status === 'ready' && catalog.groups.length === 0 ? h('p', { className: 'dsm-ar-line' }, t('modelsEmpty')) : null,
-
-        h('div', { className: 'dsm-ar-toolbar' },
-          h('button', {
-            type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small',
-            disabled: testing, onClick: runTest,
-          }, testing ? t('testingBtn') : t('testBtn'))),
-        h('p', { className: 'dsm-ar-hint' }, t('testHint')),
 
         testResult
           ? h('div', {
@@ -1939,16 +1929,33 @@ window.__ModuleLoader__.load({
           : null),
 
       h('div', { className: 'dsm-ar-section' },
-        h('div', { className: 'dsm-ar-section-title' }, t('lastReviewTitle')),
-        lastReview
-          ? h('p', { className: 'dsm-ar-line' },
-            t('lastReviewLine', {
-              time: new Date(lastReview.at).toLocaleTimeString(),
-              route: `${lastReview.provider} / ${lastReview.model}${lastReview.reasoningEffort ? ` (${lastReview.reasoningEffort})` : ''}`,
-              outcome: formatOutcome(lastReview.outcome, t),
-              ms: lastReview.elapsedMs ?? 0,
-            }))
-          : h('p', { className: 'dsm-ar-line' }, t('lastReviewNone'))));
+        h('label', { className: 'dsm-ar-default' },
+          h('span', { className: 'dsm-ar-setting-copy' },
+            h('span', { className: 'dsm-ar-section-title' }, t('defaultSwitchLabel')),
+            h('span', { className: 'dsm-ar-setting-hint' },
+              t('defaultSwitchHint'),
+              fallbackPreset && autoAvailable !== false ? t('defaultFallbackNote', { fallback: fallbackPreset }) : null)),
+          h('input', {
+            id: 'dsm-ar-default-auto', type: 'checkbox', role: 'switch', className: 'dsm-ar-switch',
+            'aria-label': t('defaultSwitchLabel'), checked: draft.defaultAutoReview, disabled,
+            onChange: (event) => edit({ defaultAutoReview: event.target.checked }),
+          })),
+        autoAvailable === false
+          ? h('p', { className: 'dsm-ar-notice dsm-ar-notice-warn', role: 'status' },
+            fallbackPreset ? t('defaultAutoMissingHint', { fallback: fallbackPreset }) : t('chipAutoMissing'))
+          : null),
+
+      h('div', { className: 'dsm-ar-section dsm-ar-recent' },
+        h('span', { className: 'dsm-ar-section-title' }, t('lastReviewTitle')),
+        lastReview ? h('span', { className: 'dsm-ar-outcome', 'data-result': lastReview.outcome },
+          formatOutcome(lastReview.outcome, t)) : null,
+        h('span', { className: 'dsm-ar-line' }, lastReview
+          ? t('lastReviewLine', {
+            time: new Date(lastReview.at).toLocaleTimeString(),
+            route: `${lastReview.provider} / ${lastReview.model}${lastReview.reasoningEffort ? ` (${lastReview.reasoningEffort})` : ''}`,
+            ms: lastReview.elapsedMs ?? 0,
+          })
+          : t('lastReviewNone'))));
 
       const policyPanel = h('div', {
         key: 'panel-policy', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'policy',
@@ -2050,49 +2057,22 @@ window.__ModuleLoader__.load({
         key: 'panel-plugin', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'plugin',
       }, ...renderUpdatePanel(update, updateNotice, updateActions, t));
 
-      const modelChipText = draft.provider && draft.model
-        ? t('chipModelCustom', { model: `${draft.provider} / ${draft.model}` })
-        : t('chipModelFollow');
-
       return h('section', { className: 'dsm-ar-card', ref: attachCard },
-        h('header', { className: 'dsm-ar-head' },
-          h('div', { className: 'dsm-ar-title' }, t('title')),
-          h('p', { className: 'dsm-ar-desc' }, t('description')),
-          h('div', { className: 'dsm-ar-chips' },
-            autoAvailable !== undefined
-              ? h('button', {
-                type: 'button', className: 'dsm-ar-chip',
-                'data-tone': autoAvailable ? 'ok' : 'warn', onClick: () => setTab('model'),
+        h('div', { className: 'dsm-ar-nav' },
+          h('div', { className: 'dsm-ar-tabs', role: 'tablist', 'aria-label': t('title') },
+            ...TABS.map(([id, labelKey]) =>
+              h('button', {
+                key: id, type: 'button', role: 'tab', className: 'dsm-ar-tab',
+                'aria-selected': tab === id, onClick: () => setTab(id),
               },
-              h('span', { className: 'dsm-ar-chip-dot', 'aria-hidden': true }),
+              t(labelKey),
+              id === 'plugin' && updateReady
+                ? h('span', { className: 'dsm-ar-mark', 'data-tone': 'accent', role: 'img', 'aria-label': t('updateAvailable') })
+                : null))),
+          autoAvailable !== undefined
+            ? h('span', { className: 'dsm-ar-ready', 'data-tone': autoAvailable ? 'ok' : 'warn' },
               autoAvailable ? t('chipAutoReady') : t('chipAutoMissing'))
-              : null,
-            h('button', {
-              type: 'button', className: 'dsm-ar-chip',
-              'data-tone': draft.defaultAutoReview ? 'ok' : undefined, onClick: () => setTab('model'),
-            },
-            h('span', { className: 'dsm-ar-chip-dot', 'aria-hidden': true }),
-            draft.defaultAutoReview ? t('chipDefaultOn') : t('chipDefaultOff')),
-            h('button', {
-              type: 'button', className: 'dsm-ar-chip',
-              'data-tone': draft.provider && draft.model ? 'ok' : undefined, onClick: () => setTab('model'),
-            },
-            h('span', { className: 'dsm-ar-chip-dot', 'aria-hidden': true }),
-            modelChipText),
-            h('button', { type: 'button', className: 'dsm-ar-chip', onClick: () => setTab('plugin') },
-              update.version?.currentVersion ? `v${update.version.currentVersion}` : t('tabPlugin'),
-              updateReady ? h('span', { className: 'dsm-ar-new' }, ` · ${t('updateAvailable')}`) : null))),
-
-        h('div', { className: 'dsm-ar-tabs', role: 'tablist', 'aria-label': t('title') },
-          ...TABS.map(([id, labelKey]) =>
-            h('button', {
-              key: id, type: 'button', role: 'tab', className: 'dsm-ar-tab',
-              'aria-selected': tab === id, onClick: () => setTab(id),
-            },
-            t(labelKey),
-            id === 'plugin' && updateReady
-              ? h('span', { className: 'dsm-ar-mark', 'data-tone': 'accent', role: 'img', 'aria-label': t('updateAvailable') })
-              : null))),
+            : null),
 
         modelPanel,
         policyPanel,
@@ -2103,7 +2083,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'dsm-ar-status', role: 'status', 'aria-live': 'polite', 'data-tone': footerStatus.tone }, footerStatus.text),
             h('div', { className: 'dsm-ar-actions' },
               h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: disabled || isDefault, onClick: reset }, t('resetDefaults')),
-              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving || !isModified, onClick: reload }, t('reload')),
+              isModified ? h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving, onClick: reload }, t('reload')) : null,
               h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || !isModified, onClick: save }, saving ? t('saving') : t('save'))))
           : null);
     }
