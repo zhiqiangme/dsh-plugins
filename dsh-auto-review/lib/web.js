@@ -33,8 +33,18 @@ function isLoopbackAddress(address) {
   return plain === '::1' || plain.startsWith('127.');
 }
 
-/** 宿主 connection 服务鉴权；旧宿主无该服务时退回回环 + 同源 Origin 校验。 */
-export function requestRejection(req, connection) {
+/**
+ * 面板路由准入；返回拒绝用的 HTTP 状态码，放行返回 undefined。
+ *
+ * DSH 0.3.0 起 webServer 默认按 `auth: 'required'` 履行鉴权，通过后把已认证的 peer 作为
+ * handler 第 3 个参数透传（`webserver/authorize` 已处理 Host/Origin 与浏览器会话 Cookie）；
+ * 拿到 peer 就只需再看会话是否在请求途中被中止。DSH 0.2.x 仍由 connection 服务判定；
+ * 更旧的宿主没有这两者，退回回环 + 同源 Origin 校验。
+ */
+export function requestRejection(req, connection, peer) {
+  if (peer !== undefined && peer !== null && typeof peer === 'object') {
+    return peer.signal?.aborted ? 401 : undefined;
+  }
   if (typeof connection?.requestRejection === 'function') return connection.requestRejection(req);
   if (!isLoopbackAddress(req.socket?.remoteAddress)) return 403;
   if (req.headers?.['sec-fetch-site'] === 'cross-site') return 403;
@@ -135,8 +145,8 @@ export function registerPanelRoutes(
       return;
     }
 
-    const guard = (handler) => async (req, res) => {
-      const rejection = requestRejection(req, resolveService(ctx, 'connection', 'requestRejection'));
+    const guard = (handler) => async (req, res, peer) => {
+      const rejection = requestRejection(req, resolveService(ctx, 'connection', 'requestRejection'), peer);
       if (rejection !== undefined) {
         json(res, rejection, { ok: false, reason: rejection === 401 ? 'unauthorized' : 'origin-not-trusted' });
         return;
@@ -153,7 +163,10 @@ export function registerPanelRoutes(
       }
     };
 
-    ctx.effect(() => {
+    // 路由的生命周期绑在注入回来的 scoped 上：webServer 重载会先释放旧 scope，
+    // 旧路由随 effect 清理，重新 mount 时同一路径不会重复注册。
+    const scope = typeof scoped?.effect === 'function' ? scoped : ctx;
+    scope.effect(() => {
       const disposeStatus = webServer.register({
         kind: 'exact',
         path: STATUS_PATH,

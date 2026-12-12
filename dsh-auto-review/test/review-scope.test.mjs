@@ -78,6 +78,67 @@ test('联网与 MCP 选项仅在 sensitive 模式下按开关控制', () => {
   assert.equal(classifyToolCall({ cwd, name: 'mcp__github__list', arguments: {} }, { reviewMcp: true }).review, true);
   assert.equal(classifyToolCall({ cwd, name: 'mcp__github__list', arguments: {} }, { reviewMcp: false }).review, false);
   assert.equal(classifyToolCall({ cwd, name: 'read_mcp_resource', arguments: {} }, { reviewMcp: true }).review, true);
+  // 0.3.0 插件市场：联网拉取索引，跟随 reviewInternet
+  assert.deepEqual(classifyToolCall({ cwd, name: 'plugin_market', arguments: {} }, { reviewInternet: true }), { review: true, reason: 'internet' });
+  assert.deepEqual(classifyToolCall({ cwd, name: 'plugin_market', arguments: {} }, { reviewInternet: false }), { review: false, reason: 'internet-off' });
+});
+
+test('0.3.0 新增执行类工具：终端写操作 / CUA 代码执行始终审查，只读观测不误报', () => {
+  const cwd = tmpdir();
+  for (const name of ['terminal_open', 'terminal_send', 'terminal_signal', 'terminal_close', 'cua_run_code']) {
+    assert.deepEqual(classifyToolCall({ cwd, name, arguments: {} }), { review: true, reason: 'shell' }, name);
+  }
+  for (const name of ['terminal_read', 'terminal_list']) {
+    assert.equal(classifyToolCall({ cwd, name, arguments: {} }).review, false, `${name} 只读观测不应审查`);
+  }
+});
+
+test('0.3.0 新增高风险工具始终审查（含 worktree、CUA、定时任务、跨会话消息与主机切换）', () => {
+  const cwd = tmpdir();
+  for (const name of [
+    'enter_worktree', 'exit_worktree', 'cua', 'schedule_create', 'schedule_edit',
+    'session_send_message', 'change_host', 'ralph', 'plugin_manager', 'create_worktree',
+  ]) {
+    assert.deepEqual(classifyToolCall({ cwd, name, arguments: {} }), { review: true, reason: 'sensitive-tool' }, name);
+  }
+});
+
+test('str_replace_editor：view 按读路径，写命令按写路径，缺 path fail-closed', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-ar-editor-'));
+  try {
+    const classify = (args) => classifyToolCall({ cwd: root, name: 'str_replace_editor', arguments: args });
+    assert.equal(classify({ command: 'view', path: join(root, 'src', 'index.js') }).review, false);
+    assert.equal(classify({ command: 'view', path: join(root, '..', 'secret.txt') }).review, true);
+    assert.equal(classify({ command: 'create', path: join(root, 'src', 'new.js') }).review, false);
+    assert.equal(classify({ command: 'str_replace', path: join(root, 'package.json') }).review, true);
+    assert.equal(classify({ command: 'insert', path: join(root, '..', 'out.txt') }).review, true);
+    assert.equal(classify({ command: 'undo_edit', path: join(root, 'src', 'index.js') }).review, false);
+    assert.deepEqual(
+      classify({ command: 'unknown-command', path: join(root, 'src', 'index.js') }),
+      { review: false, reason: 'project-write' },
+      '未知命令按写入处理（项目内普通文件仍放行）',
+    );
+    assert.equal(classify({ command: 'unknown-command', path: join(root, 'package.json') }).review, true);
+    assert.deepEqual(classify({ command: 'view' }), { review: true, reason: 'missing-path' });
+    assert.deepEqual(classify({ command: 'create', path: '' }), { review: true, reason: 'missing-path' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('document_*：input 必填；项目内放行，项目外或缺失都审查', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-ar-doc-'));
+  try {
+    for (const name of ['document_render', 'document_convert', 'document_recalculate']) {
+      const classify = (input) => classifyToolCall({ cwd: root, name, arguments: input === undefined ? {} : { input } });
+      assert.deepEqual(classify(join(root, 'report.docx')), { review: false, reason: 'project-read' }, name);
+      assert.deepEqual(classify(join(root, '..', 'secret.docx')), { review: true, reason: 'external-read' }, name);
+      assert.deepEqual(classify(undefined), { review: true, reason: 'missing-path' }, name);
+      assert.deepEqual(classify('  '), { review: true, reason: 'missing-path' }, name);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('项目内符号链接指向项目外时识别为外部访问（支持创建符号链接的环境）', (t) => {

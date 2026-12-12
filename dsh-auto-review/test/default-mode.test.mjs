@@ -111,6 +111,12 @@ test('恢复会话、Fork、侧边对话、子代理与已有消息的会话均�
   const side = createSession({ id: 'side', header: { origin: 'side' } });
   assert.equal(isEligibleForDefaultAuto(side, { source: 'startup', permissionPresets: perms }), false);
 
+  // DSH 0.3.0 新增 rewind 来源；其它未知派生来源同样不改写权限
+  const rewind = createSession({ id: 'rewind', header: { origin: 'rewind' } });
+  assert.equal(isEligibleForDefaultAuto(rewind, { source: 'startup', permissionPresets: perms }), false);
+  const unknown = createSession({ id: 'unknown-origin', header: { origin: 'future-origin' } });
+  assert.equal(isEligibleForDefaultAuto(unknown, { source: 'startup', permissionPresets: perms }), false);
+
   const nonBlank = createSession({
     id: 'non-blank',
     events: [{ seq: 0, type: 'user/message', data: { content: [] } }],

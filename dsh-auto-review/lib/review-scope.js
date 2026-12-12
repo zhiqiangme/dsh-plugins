@@ -10,7 +10,8 @@
  *   - 命令执行（pwsh / bash / sh / run_command / run_code 等）；
  *   - 项目外文件读取或修改（解析符号链接与 `~`，识别 glob 的 `..` / 绝对路径逃逸）；
  *   - 修改项目内配置文件（.env、package.json、lockfile、CI、Git 配置、*.config.* 等）；
- *   - 无法确定单一路径或天然具外部副作用的工具（apply_patch、plugin_manager、create_worktree 等）；
+ *   - 无法确定单一路径或天然具外部副作用的工具（apply_patch、plugin_manager、create_worktree、
+ *     enter_worktree、cua、schedule_*、session_send_message、change_host、ralph 等）；
  *   - 可选：联网访问与 MCP 工具调用；
  *   - 任何无法解析的审查请求一律 fail-closed（交回审查模型，绝不静默放行）。
  */
@@ -32,6 +33,12 @@ const SHELL_TOOLS = new Set([
   'terminal',
   'run_command',
   'run_code',
+  // DSH 0.3.0 的持久终端与 CUA 代码执行；terminal_read / terminal_list 只读观测，不在此列。
+  'terminal_open',
+  'terminal_send',
+  'terminal_signal',
+  'terminal_close',
+  'cua_run_code',
 ]);
 
 const READ_TOOLS = new Set([
@@ -42,6 +49,17 @@ const READ_TOOLS = new Set([
   'list_directory',
   'list_dir',
   'ls',
+  // dsh-tool-document 只读取 args.input 指向的源文件，输出到 OfficeKit 私有目录。
+  'document_render',
+  'document_convert',
+  'document_recalculate',
+]);
+
+/** 参数名是 input（必填）而不是 file_path / path 的只读工具。 */
+const INPUT_PATH_READ_TOOLS = new Set([
+  'document_render',
+  'document_convert',
+  'document_recalculate',
 ]);
 
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch']);
@@ -50,12 +68,23 @@ const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch']);
 const ALWAYS_REVIEW_TOOLS = new Set([
   'plugin_manager',
   'create_worktree',
+  // DSH 0.3.0 新增/改名：worktree 切换、桌面操作、定时任务、跨会话消息、执行主机切换与循环代理。
+  'enter_worktree',
+  'exit_worktree',
+  'cua',
+  'schedule_create',
+  'schedule_edit',
+  'session_send_message',
+  'change_host',
+  'ralph',
 ]);
 
 const INTERNET_TOOLS = new Set([
   'web_search',
   'web_fetch',
   'research',
+  // 0.3.0 的插件市场工具只拉取远程索引，但仍是联网访问，受 reviewInternet 开关控制。
+  'plugin_market',
 ]);
 
 const MCP_RESOURCE_TOOLS = new Set([
@@ -290,11 +319,43 @@ export function isMcpTool(name) {
 }
 
 function readPathArgument(name, args) {
-  const required = name === 'read' || name === 'read_image';
-  const value = required ? args.file_path : args.path;
-  if (value === undefined) return { required };
+  if (name === 'read' || name === 'read_image') {
+    const value = args.file_path;
+    if (value === undefined) return { required: true };
+    if (typeof value !== 'string' || value.trim() === '') return { required: true };
+    return { value, required: true };
+  }
+  if (INPUT_PATH_READ_TOOLS.has(name)) {
+    // input 是必填路径：缺失或为空时不能当作项目内读取放行。
+    const value = args.input;
+    if (typeof value !== 'string' || value.trim() === '') return { required: true };
+    return { value, required: true };
+  }
+  const value = args.path;
+  if (value === undefined) return { required: false };
   if (typeof value !== 'string' || value.trim() === '') return { required: true };
-  return { value, required };
+  return { value, required: false };
+}
+
+/**
+ * str_replace_editor 用 command 区分读写：view 只读；create / str_replace / insert /
+ * undo_edit 以及未知命令都会写文件，统一按写入路径判定（fail-closed）。
+ */
+function classifyStrReplaceEditor(call, args) {
+  if (typeof args.path !== 'string' || args.path.trim() === '') {
+    return { review: true, reason: 'missing-path' };
+  }
+  const target = resolveScopePath(call.cwd, args.path);
+  const command = typeof args.command === 'string' ? args.command.trim().toLowerCase() : '';
+  if (command === 'view') {
+    return isInsideProject(call.cwd, target)
+      ? { review: false, reason: 'project-read' }
+      : { review: true, reason: 'external-read' };
+  }
+  if (!isInsideProject(call.cwd, target)) return { review: true, reason: 'external-write' };
+  return isConfigFile(call.cwd, target)
+    ? { review: true, reason: 'config-write' }
+    : { review: false, reason: 'project-write' };
 }
 
 export function classifyToolCall(call, settings = {}) {
@@ -341,6 +402,8 @@ export function classifyToolCall(call, settings = {}) {
       ? { review: true, reason: 'config-write' }
       : { review: false, reason: 'project-write' };
   }
+
+  if (name === 'str_replace_editor') return classifyStrReplaceEditor(call, args);
 
   return { review: false, reason: 'other-tool' };
 }

@@ -7,8 +7,8 @@
  *
  * 因此本模块在 `agent/created` 边界介入：仅对真正新建的空白主会话调用
  * `permissionPresets.set(session, 'auto')`，严格避开历史会话恢复（resume）、Fork 派生
- * （isSeeded）、侧边对话（origin === 'side'）与子代理（origin === 'subagent'，父会话为
- * auto 时 DSH 原生会自动把 auto + never 继承给子代理）。
+ * （isSeeded）与一切派生会话（DSH 协议约定只有普通主会话省略 `header.origin`：
+ * 0.2.x 的 'subagent' / 'side'，0.3.0 起新增的 'rewind' 等都不应改写权限）。
  *
  * 同时兼容启动竞态：若 DSH 刚启动时首个空白会话早于本插件或内置 `experimental-auto-review`
  * 注册完成，会在插件挂载与 `permission-presets/catalog-changed` 时对未处理过的纯空白初始
@@ -55,7 +55,9 @@ export function isEligibleForDefaultAuto(session, { source, permissionPresets } 
 
   const header = session.header ?? {};
   if (header.isSeeded === true) return false;
-  if (header.origin === 'subagent' || header.origin === 'side') return false;
+  // 0.3.0 起 SessionOrigin 扩展为 'subagent' | 'side' | 'rewind'；这里按协议排除所有带
+  // origin 的派生会话，避免以后新增来源时又漏掉一类。
+  if (header.origin !== undefined && header.origin !== null && header.origin !== '') return false;
 
   const events = readSessionEvents(session);
   if (events === undefined) return false;
@@ -170,8 +172,9 @@ export function installDefaultAutoReview(ctx, { isEnabled, logger }) {
     }
   };
 
-  // 以 prepend 注册：尽量在 PermissionPresetService.pinInitialPermission 之前写入 auto，
-  // 让会话日志干净无多余的中间预设事件；即使顺序相反也能安全覆盖初始默认。
+  // 以 prepend + 同步 snapshotEvents 注册：DSH 0.3.0 的 agent/created 事件带 `{ prepend: true }`，
+  // 与内置 dsh-experimental-auto-review 一致，确保在 PermissionPresetService.pinInitialPermission
+  // 之前写入 auto，让会话日志干净无多余的中间预设事件；即使顺序相反也能安全覆盖初始默认。
   ctx.effect(() => {
     const offCreated = ctx.on('agent/created', (payload) => {
       const session = payload?.agent?.session;

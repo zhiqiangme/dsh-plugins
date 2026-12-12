@@ -85,8 +85,17 @@ test('版本比较与双源检查：取最高可用版本并缓存成功结果',
   assert.equal(calls, 3, '过期后重新查询');
 });
 
-test('requestRejection 优先委托宿主 connection，无宿主服务时按回环与同源兜底', () => {
+test('requestRejection：0.3.0 peer 放行、中止拒绝；0.2.x 委托 connection；旧宿主按回环与同源兜底', () => {
+  // DSH 0.3.0+：webServer 已按 auth:'required' 鉴权，非回环来源拿到 peer 也直接放行
+  assert.equal(requestRejection(fakeReq({ remoteAddress: '192.168.1.5' }), undefined, {}), undefined);
+  assert.equal(requestRejection(fakeReq(), { requestRejection: () => 401 }, {}), undefined, 'peer 优先于 connection');
+  assert.equal(requestRejection(fakeReq({ remoteAddress: '192.168.1.5' }), undefined, { signal: { aborted: true } }), 401);
+
+  // DSH 0.2.x
   assert.equal(requestRejection(fakeReq(), { requestRejection: () => 401 }), 401);
+  assert.equal(requestRejection(fakeReq({ remoteAddress: '192.168.1.5' }), { requestRejection: () => undefined }), undefined);
+
+  // 更旧宿主
   assert.equal(requestRejection(fakeReq({ remoteAddress: '192.168.1.5' })), 403);
   assert.equal(requestRejection(fakeReq({ headers: { 'sec-fetch-site': 'cross-site' } })), 403);
   assert.equal(requestRejection(fakeReq({ headers: { origin: 'http://evil.example' } })), 403);
@@ -165,4 +174,66 @@ test('面板路由支持 /status、/test（含草稿与默认模型兜底）、/
   await routes.get(VERSION_PATH)(fakeReq({ method: 'GET', url: `${VERSION_PATH}?force=1` }), verRes);
   assert.equal(verRes.statusCode, 200);
   assert.equal(forceFlag, true);
+
+  // DSH 0.3.0：宿主透传 peer 后放行非回环请求；会话在途中被中止则 401
+  const peerRes = fakeRes();
+  await routes.get(STATUS_PATH)(fakeReq({ method: 'GET', url: STATUS_PATH, remoteAddress: '192.168.1.5' }), peerRes, {});
+  assert.equal(peerRes.statusCode, 200);
+  const abortedRes = fakeRes();
+  await routes.get(STATUS_PATH)(fakeReq({ method: 'GET', url: STATUS_PATH }), abortedRes, { signal: { aborted: true } });
+  assert.equal(abortedRes.statusCode, 401);
+});
+
+test('面板路由绑定注入回来的 scoped：webServer 重载先释放旧路由，重新注册不撞路径', () => {
+  const routes = new Map();
+  const webServer = {
+    register(entry) {
+      if (routes.has(entry.path)) throw new Error(`duplicate route: ${entry.path}`);
+      routes.set(entry.path, entry.handler);
+      return () => routes.delete(entry.path);
+    },
+  };
+  let mount;
+  const ctx = {
+    webServer,
+    inject(_names, callback) {
+      mount = callback;
+    },
+    effect() {
+      throw new Error('路由不应绑在外层 ctx.effect 上');
+    },
+  };
+  const options = {
+    logger: { warn() {} },
+    getSettings: () => ({}),
+    getDefaultModeStatus: () => ({}),
+    getLastReview: () => undefined,
+    getLlm: () => ({ stream() {} }),
+    runTest: async () => ({ ok: true }),
+    checkVersion: async () => ({ ok: true }),
+  };
+  const scopeOf = () => {
+    const disposers = [];
+    return {
+      effect(factory) {
+        disposers.push(factory());
+      },
+      dispose() {
+        for (const dispose of disposers.splice(0)) dispose?.();
+      },
+    };
+  };
+
+  registerPanelRoutes(ctx, options);
+  const first = scopeOf();
+  mount(first);
+  assert.deepEqual([...routes.keys()].sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH].sort());
+
+  first.dispose();
+  assert.equal(routes.size, 0, 'scope 释放后旧路由一并注销');
+
+  const second = scopeOf();
+  assert.doesNotThrow(() => mount(second), '重载后同一路径可以重新注册');
+  assert.equal(routes.size, 3);
+  second.dispose();
 });
