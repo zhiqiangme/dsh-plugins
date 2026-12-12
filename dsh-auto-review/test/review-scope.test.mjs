@@ -8,6 +8,7 @@ import {
   SCOPE_SENSITIVE,
   classifyToolCall,
   isConfigFile,
+  resolveScopePath,
   reviewScopeDecision,
 } from '../lib/review-scope.js';
 
@@ -59,12 +60,14 @@ test('sensitive 模式拦截命令执行、外部路径、配置文件、glob �
     assert.equal(classifyToolCall({ cwd: root, name: 'write', arguments: { file_path: '../out.txt' } }).review, true);
     assert.equal(classifyToolCall({ cwd: root, name: 'glob', arguments: { pattern: '../**/*.env' } }).review, true);
 
+    // Windows 临时目录可能经由短路径或目录联接访问。与插件一致，先解析目标再判断其相对路径。
     for (const file of ['.env', '.env.production', 'package.json', 'vite.config.ts', '.github/workflows/ci.yml', 'cordis.patch.yml']) {
-      assert.equal(isConfigFile(root, join(root, file)), true, `应识别为配置文件：${file}`);
-      assert.equal(classifyToolCall({ cwd: root, name: 'write', arguments: { file_path: file } }).review, true);
+      assert.equal(isConfigFile(root, resolveScopePath(root, file)), true, `应识别为配置文件：${file}`);
+      assert.deepEqual(classifyToolCall({ cwd: root, name: 'write', arguments: { file_path: file } }),
+        { review: true, reason: 'config-write' }, file);
     }
 
-    assert.equal(isConfigFile(root, join(root, 'src', 'data.yml')), false, '深层目录普通数据 yml 不算根配置');
+    assert.equal(isConfigFile(root, resolveScopePath(root, 'src/data.yml')), false, '深层目录普通数据 yml 不算根配置');
     assert.equal(reviewScopeDecision({ messages: [] }, { scope: SCOPE_SENSITIVE }).review, true, '无法解析时 fail-closed');
   } finally {
     rmSync(root, { recursive: true, force: true });
