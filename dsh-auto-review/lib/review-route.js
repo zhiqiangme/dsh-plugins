@@ -18,6 +18,16 @@ export const REVIEW_POLICY_PREFIX = 'REVIEW_POLICY\n';
 export const REVIEW_PURPOSE = 'auto-review';
 export const REASON_POLICY_MARKER = 'REVIEW_ADDENDUM_ZH';
 export const REVIEWER_TIMEOUT_CODE = 'REVIEWER_TIMEOUT';
+/**
+ * Magpie 网关 `callKind` 直接读取 `x-openai-subagent` 作为请求用途标识；
+ * `auto_review` 对应 Magpie 内置用途 `Approval check`（中文界面显示为「审批判定」），
+ * 且 Magpie 的 Codex 子代理路由均先判定 `fromCodex`，不会误劫持 DSH 请求。
+ */
+export const MAGPIE_SUBAGENT_HEADER = 'x-openai-subagent';
+export const MAGPIE_REVIEW_KIND = 'auto_review';
+
+const MAGPIE_PROVIDER_RE = /(?:^|[-_])magpie(?:[-_]|$)/i;
+const LOOPBACK_IPV4_RE = /^127(?:\.\d{1,3}){3}$/;
 
 /**
  * 追加在 DSH 原生 REVIEW_POLICY 后的简体中文拒绝原因约束。
@@ -84,6 +94,39 @@ export function isReviewRequest(options) {
   if (!options || typeof options !== 'object') return false;
   if (options.purpose === REVIEW_PURPOSE) return true;
   return typeof options.system === 'string' && options.system.startsWith(REVIEW_POLICY_PREFIX);
+}
+
+/**
+ * 判断一次 pi-ai 请求是否经由 Magpie 或本机回环网关发出，
+ * 避免向无关的直连云端厂商发送 `x-openai-subagent` 头。
+ */
+export function isMagpieRoute(request) {
+  if (!request || typeof request !== 'object') return false;
+  const provider = String(request.provider ?? '').trim();
+  if (provider && MAGPIE_PROVIDER_RE.test(provider)) return true;
+  const baseURL = String(request.baseURL ?? '').trim();
+  if (!baseURL) return false;
+  try {
+    const parsed = new URL(baseURL);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'localhost' || host === '::1' || host === '[::1]' || LOOPBACK_IPV4_RE.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 为经由 Magpie（或本机回环网关）发出的自动审查请求附加用途头。
+ * 遵循 `llm-pi-ai/request-headers` 契约：同步执行、不抛错、不覆盖已有同名头。
+ */
+export function applyReviewHeaders(request, headers) {
+  if (request?.purpose !== REVIEW_PURPOSE || !isMagpieRoute(request)) return headers;
+  if (!headers || typeof headers.has !== 'function' || typeof headers.set !== 'function') return headers;
+  if (!headers.has(MAGPIE_SUBAGENT_HEADER)) {
+    headers.set(MAGPIE_SUBAGENT_HEADER, MAGPIE_REVIEW_KIND);
+  }
+  return headers;
 }
 
 /** 幂等追加中文拒绝原因约束。 */
@@ -324,6 +367,7 @@ export function routeReview(options, settings, deps) {
         ...options,
         provider: targetProvider,
         model: targetModel,
+        ...(options.purpose === undefined ? { purpose: REVIEW_PURPOSE } : {}),
         ...(system === options.system ? {} : { system }),
         ...(signal === undefined ? {} : { signal }),
       };

@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAGPIE_REVIEW_KIND,
+  MAGPIE_SUBAGENT_HEADER,
   REASON_POLICY_MARKER,
   REVIEW_POLICY_PREFIX,
+  REVIEW_PURPOSE,
   REVIEWER_TIMEOUT_CODE,
+  applyReviewHeaders,
+  isMagpieRoute,
   isReviewRequest,
   parseStrictDecision,
   routeReview,
@@ -353,4 +358,73 @@ test('runTestReview 验证正常通过、协议不兼容与适配器报错', asy
   });
   assert.equal(adapterError.ok, false);
   assert.match(adapterError.reason, /AUTH: invalid api key/);
+});
+
+test('isMagpieRoute 识别 Magpie 提供商与本机回环地址，忽略直连云端厂商与非法 URL', () => {
+  for (const req of [
+    { provider: 'magpie', baseURL: 'https://lan.example.com/v1' },
+    { provider: 'magpie-anthropic', baseURL: 'http://192.168.1.5:3425/v1' },
+    { provider: 'magpie-responses', baseURL: '' },
+    { provider: 'custom_magpie', baseURL: '' },
+    { provider: 'custom-local', baseURL: 'http://127.0.0.1:3425/v1' },
+    { provider: 'custom-local', baseURL: 'http://localhost:3425/v1' },
+    { provider: 'custom-local', baseURL: 'http://[::1]:3425/v1' },
+    { provider: 'custom-local', baseURL: 'https://127.0.0.2:8443/v1' },
+  ]) {
+    assert.equal(isMagpieRoute(req), true, `应命中: ${JSON.stringify(req)}`);
+  }
+
+  for (const req of [
+    null,
+    undefined,
+    { provider: 'openai', baseURL: 'https://api.openai.com/v1' },
+    { provider: 'openrouter', baseURL: 'https://openrouter.ai/api/v1' },
+    { provider: 'deepseek-account', baseURL: 'https://api.deepseek.com' },
+    { provider: 'magpieshop', baseURL: 'https://api.example.com/v1' },
+    { provider: 'custom', baseURL: 'ftp://127.0.0.1:3425/v1' },
+    { provider: 'custom', baseURL: 'not-a-valid-url' },
+  ]) {
+    assert.equal(isMagpieRoute(req), false, `不应命中: ${JSON.stringify(req)}`);
+  }
+});
+
+test('applyReviewHeaders 仅对经由 Magpie 的自动审查请求写入用途头，且不覆盖已有头', () => {
+  const reviewHeaders = new Headers();
+  applyReviewHeaders({ provider: 'magpie', baseURL: 'http://127.0.0.1:3425/v1', purpose: REVIEW_PURPOSE }, reviewHeaders);
+  assert.equal(reviewHeaders.get(MAGPIE_SUBAGENT_HEADER), MAGPIE_REVIEW_KIND);
+
+  const localHeaders = new Headers();
+  applyReviewHeaders({ provider: 'my-gateway', baseURL: 'http://127.0.0.1:3425/v1', purpose: REVIEW_PURPOSE }, localHeaders);
+  assert.equal(localHeaders.get(MAGPIE_SUBAGENT_HEADER), MAGPIE_REVIEW_KIND);
+
+  const presetHeaders = new Headers({ [MAGPIE_SUBAGENT_HEADER]: 'auto_mode_check' });
+  applyReviewHeaders({ provider: 'magpie', baseURL: 'http://127.0.0.1:3425/v1', purpose: REVIEW_PURPOSE }, presetHeaders);
+  assert.equal(presetHeaders.get(MAGPIE_SUBAGENT_HEADER), 'auto_mode_check');
+
+  const chatHeaders = new Headers();
+  applyReviewHeaders({ provider: 'magpie', baseURL: 'http://127.0.0.1:3425/v1' }, chatHeaders);
+  assert.equal(chatHeaders.has(MAGPIE_SUBAGENT_HEADER), false);
+
+  const cloudHeaders = new Headers();
+  applyReviewHeaders({ provider: 'openrouter', baseURL: 'https://openrouter.ai/api/v1', purpose: REVIEW_PURPOSE }, cloudHeaders);
+  assert.equal(cloudHeaders.has(MAGPIE_SUBAGENT_HEADER), false);
+
+  assert.equal(applyReviewHeaders({ provider: 'magpie', purpose: REVIEW_PURPOSE }, null), null);
+});
+
+test('routeReview 在旧宿主仅提供 REVIEW_POLICY 前缀时补齐 purpose 供请求头钩子识别', async () => {
+  const dispatched = [];
+  const legacyOptions = Object.freeze({
+    provider: 'magpie',
+    model: 'group/model-free',
+    system: `${REVIEW_POLICY_PREFIX}Rules`,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'ENVIRONMENT\n{"cwd":"/workspace"}' }] }],
+  });
+  const stream = routeReview(
+    legacyOptions,
+    { provider: '', model: '', scope: 'all', chineseReason: false, reviewTimeoutMs: 0 },
+    { dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); } },
+  );
+  await collect(stream);
+  assert.equal(dispatched[0].purpose, REVIEW_PURPOSE);
 });

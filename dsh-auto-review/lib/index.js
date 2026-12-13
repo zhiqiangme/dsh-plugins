@@ -15,7 +15,7 @@ import {
   keepOutermost,
   resolveCardLanguage,
 } from './review-choice.js';
-import { routeReview } from './review-route.js';
+import { applyReviewHeaders, routeReview } from './review-route.js';
 import { registerPanelRoutes } from './web.js';
 
 export { Config };
@@ -118,6 +118,20 @@ export function apply(ctx, config = {}) {
     const llm = getService(ctx, 'llm');
     if (llm) attachLlm(ctx, llm);
   }
+
+  // 2b. 经由 Magpie 或本机回环网关发出的自动审查请求附加用途头，便于在 Magpie 路由页区分「审批判定」。
+  ctx.effect(() => {
+    if (typeof ctx.on !== 'function') return undefined;
+    return ctx.on(
+      'llm-pi-ai/request-headers',
+      (request, headers, next) => {
+        const out = next();
+        applyReviewHeaders(request, out ?? headers);
+        return out;
+      },
+      { global: true },
+    );
+  }, `${name}: magpie review purpose header`);
 
   // 3. 在 tools/pre-execute 最外层把审查拒绝 / 失败交还给用户决定（onBlock: ask）。
   const choiceListener = createReviewChoiceListener({

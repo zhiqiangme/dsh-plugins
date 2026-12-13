@@ -187,3 +187,68 @@ test('Cordis 中只重发审查请求，恢复成功不提问，连续失败只�
     }[scenario]);
   }
 });
+
+test('真实 Cordis：兄弟插件触发 llm-pi-ai/request-headers 时为 Magpie 自动审查请求注入用途头，卸载后停止注入', async () => {
+  const root = new Context();
+  let piAiCtx;
+
+  await root.plugin({
+    name: 'mock-llm-pi-ai',
+    apply(ctx) {
+      piAiCtx = ctx;
+    },
+  });
+
+  const fiber = root.plugin(plugin, {});
+  await fiber;
+
+  const prepare = (request, initial = new Headers()) =>
+    piAiCtx.waterfall('llm-pi-ai/request-headers', Object.freeze(request), initial, () => initial);
+
+  // 1. Magpie 自动审查请求附带 x-openai-subagent: auto_review
+  const reviewHeaders = prepare({
+    provider: 'magpie',
+    model: 'group/model-free',
+    baseURL: 'http://127.0.0.1:3425/v1',
+    purpose: 'auto-review',
+  });
+  assert.equal(reviewHeaders.get('x-openai-subagent'), 'auto_review');
+
+  // 2. 普通会话与非 Magpie 云端请求不注入
+  const chatHeaders = prepare({
+    provider: 'magpie',
+    model: 'auto/deepseek-v4.1-flash',
+    baseURL: 'http://127.0.0.1:3425/v1',
+  });
+  assert.equal(chatHeaders.has('x-openai-subagent'), false);
+
+  const cloudHeaders = prepare({
+    provider: 'openrouter',
+    model: 'fast-reviewer',
+    baseURL: 'https://openrouter.ai/api/v1',
+    purpose: 'auto-review',
+  });
+  assert.equal(cloudHeaders.has('x-openai-subagent'), false);
+
+  // 3. 已有自定义 x-openai-subagent 头时保持原值不被覆盖
+  const preset = prepare(
+    {
+      provider: 'magpie-anthropic',
+      model: 'group/model-free',
+      baseURL: 'http://127.0.0.1:3425',
+      purpose: 'auto-review',
+    },
+    new Headers({ 'x-openai-subagent': 'auto_mode_check' }),
+  );
+  assert.equal(preset.get('x-openai-subagent'), 'auto_mode_check');
+
+  // 4. 卸载插件后不再注入
+  await fiber.dispose();
+  const afterDispose = prepare({
+    provider: 'magpie',
+    model: 'group/model-free',
+    baseURL: 'http://127.0.0.1:3425/v1',
+    purpose: 'auto-review',
+  });
+  assert.equal(afterDispose.has('x-openai-subagent'), false);
+});
