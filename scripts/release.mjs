@@ -11,6 +11,7 @@ export const REPOSITORY = 'zhiqiangme/dsh-plugins';
 export const PLUGINS = [
   { id: 'tavily-search', directory: 'dsh-tavily-search', name: '@zhiqiangme/dsh-tavily-search' },
   { id: 'auto-review', directory: 'dsh-auto-review', name: '@zhiqiangme/dsh-auto-review' },
+  { id: 'session-defaults', directory: 'dsh-session-defaults', name: '@zhiqiangme/dsh-session-defaults' },
 ];
 
 function pluginById(id) {

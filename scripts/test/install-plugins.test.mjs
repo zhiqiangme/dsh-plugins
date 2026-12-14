@@ -16,10 +16,15 @@ test('各插件可按别名、目录名与包名单独选择', () => {
   assert.equal(autoReview.folder, 'dsh-auto-review');
   assert.deepEqual(resolvePlugins(autoReview.folder), [autoReview]);
   assert.deepEqual(resolvePlugins(autoReview.name), [autoReview]);
+
+  const [defaults] = resolvePlugins('session-defaults');
+  assert.equal(defaults.name, '@zhiqiangme/dsh-session-defaults');
+  assert.deepEqual(resolvePlugins(defaults.folder), [defaults]);
+  assert.deepEqual(resolvePlugins(defaults.name), [defaults]);
 });
 
 test('全部即维护中的插件，重复选择只算一次', () => {
-  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search', 'auto-review']);
+  assert.deepEqual(resolvePlugins('all').map((p) => p.alias), ['tavily-search', 'auto-review', 'session-defaults']);
   assert.equal(resolvePlugins('tavily-search,tavily-search').length, 1);
   assert.equal(resolvePlugins('auto-review,auto-review').length, 1);
 });
