@@ -20,11 +20,14 @@ export const REASON_POLICY_MARKER = 'REVIEW_ADDENDUM_ZH';
 export const REVIEWER_TIMEOUT_CODE = 'REVIEWER_TIMEOUT';
 /**
  * Magpie 网关 `callKind` 直接读取 `x-openai-subagent` 作为请求用途标识；
- * `auto_review` 对应 Magpie 内置用途 `Approval check`（中文界面显示为「审批判定」），
+ * 前端对不在内置 `REQUEST_KINDS` 中的名称会原样显示，因此写入 DSH 原生术语「自动审查」。
+ * Fetch `Headers` 仅接受 ByteString（0x00–0xFF），这里把 UTF-8 字节按 Latin-1 编码传入，
+ * Node/Undici 会在 HTTP 线上发送原始 UTF-8 字节，Go `net/http` 读取后即还原为「自动审查」；
  * 且 Magpie 的 Codex 子代理路由均先判定 `fromCodex`，不会误劫持 DSH 请求。
  */
 export const MAGPIE_SUBAGENT_HEADER = 'x-openai-subagent';
-export const MAGPIE_REVIEW_KIND = 'auto_review';
+export const MAGPIE_REVIEW_KIND = '自动审查';
+export const MAGPIE_REVIEW_HEADER_VALUE = Buffer.from(MAGPIE_REVIEW_KIND, 'utf8').toString('latin1');
 
 const MAGPIE_PROVIDER_RE = /(?:^|[-_])magpie(?:[-_]|$)/i;
 const LOOPBACK_IPV4_RE = /^127(?:\.\d{1,3}){3}$/;
@@ -124,7 +127,7 @@ export function applyReviewHeaders(request, headers) {
   if (request?.purpose !== REVIEW_PURPOSE || !isMagpieRoute(request)) return headers;
   if (!headers || typeof headers.has !== 'function' || typeof headers.set !== 'function') return headers;
   if (!headers.has(MAGPIE_SUBAGENT_HEADER)) {
-    headers.set(MAGPIE_SUBAGENT_HEADER, MAGPIE_REVIEW_KIND);
+    headers.set(MAGPIE_SUBAGENT_HEADER, MAGPIE_REVIEW_HEADER_VALUE);
   }
   return headers;
 }

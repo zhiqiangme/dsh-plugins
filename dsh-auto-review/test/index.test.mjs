@@ -246,14 +246,14 @@ test('真实 Cordis：兄弟插件触发 llm-pi-ai/request-headers 时为 Magpie
   const prepare = (request, initial = new Headers()) =>
     piAiCtx.waterfall('llm-pi-ai/request-headers', Object.freeze(request), initial, () => initial);
 
-  // 1. Magpie 自动审查请求附带 x-openai-subagent: auto_review
+  // 1. Magpie 自动审查请求附带 x-openai-subagent（UTF-8 字节对应「自动审查」）
   const reviewHeaders = prepare({
     provider: 'magpie',
     model: 'group/model-free',
     baseURL: 'http://127.0.0.1:3425/v1',
     purpose: 'auto-review',
   });
-  assert.equal(reviewHeaders.get('x-openai-subagent'), 'auto_review');
+  assert.equal(Buffer.from(reviewHeaders.get('x-openai-subagent'), 'latin1').toString('utf8'), '自动审查');
 
   // 2. 普通会话与非 Magpie 云端请求不注入
   const chatHeaders = prepare({

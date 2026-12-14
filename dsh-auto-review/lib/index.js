@@ -119,7 +119,7 @@ export function apply(ctx, config = {}) {
     if (llm) attachLlm(ctx, llm);
   }
 
-  // 2b. 经由 Magpie 或本机回环网关发出的自动审查请求附加用途头，便于在 Magpie 路由页区分「审批判定」。
+  // 2b. 经由 Magpie 或本机回环网关发出的自动审查请求附加用途头，便于在 Magpie 路由页区分「自动审查」。
   ctx.effect(() => {
     if (typeof ctx.on !== 'function') return undefined;
     return ctx.on(

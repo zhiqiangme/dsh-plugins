@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import {
+  MAGPIE_REVIEW_HEADER_VALUE,
   MAGPIE_REVIEW_KIND,
   MAGPIE_SUBAGENT_HEADER,
   REASON_POLICY_MARKER,
@@ -391,11 +393,13 @@ test('isMagpieRoute 识别 Magpie 提供商与本机回环地址，忽略直连�
 test('applyReviewHeaders 仅对经由 Magpie 的自动审查请求写入用途头，且不覆盖已有头', () => {
   const reviewHeaders = new Headers();
   applyReviewHeaders({ provider: 'magpie', baseURL: 'http://127.0.0.1:3425/v1', purpose: REVIEW_PURPOSE }, reviewHeaders);
-  assert.equal(reviewHeaders.get(MAGPIE_SUBAGENT_HEADER), MAGPIE_REVIEW_KIND);
+  assert.equal(reviewHeaders.get(MAGPIE_SUBAGENT_HEADER), MAGPIE_REVIEW_HEADER_VALUE);
+  assert.equal(Buffer.from(reviewHeaders.get(MAGPIE_SUBAGENT_HEADER), 'latin1').toString('utf8'), MAGPIE_REVIEW_KIND);
+  assert.equal(MAGPIE_REVIEW_KIND, '自动审查');
 
   const localHeaders = new Headers();
   applyReviewHeaders({ provider: 'my-gateway', baseURL: 'http://127.0.0.1:3425/v1', purpose: REVIEW_PURPOSE }, localHeaders);
-  assert.equal(localHeaders.get(MAGPIE_SUBAGENT_HEADER), MAGPIE_REVIEW_KIND);
+  assert.equal(localHeaders.get(MAGPIE_SUBAGENT_HEADER), MAGPIE_REVIEW_HEADER_VALUE);
 
   const presetHeaders = new Headers({ [MAGPIE_SUBAGENT_HEADER]: 'auto_mode_check' });
   applyReviewHeaders({ provider: 'magpie', baseURL: 'http://127.0.0.1:3425/v1', purpose: REVIEW_PURPOSE }, presetHeaders);
@@ -410,6 +414,38 @@ test('applyReviewHeaders 仅对经由 Magpie 的自动审查请求写入用途�
   assert.equal(cloudHeaders.has(MAGPIE_SUBAGENT_HEADER), false);
 
   assert.equal(applyReviewHeaders({ provider: 'magpie', purpose: REVIEW_PURPOSE }, null), null);
+});
+
+test('MAGPIE_REVIEW_HEADER_VALUE 经 Node fetch 发送到 HTTP/1.1 服务端时线上为「自动审查」的原始 UTF-8 字节', async (t) => {
+  let rawHeaderLine = '';
+  const server = net.createServer((socket) => {
+    let received = Buffer.alloc(0);
+    socket.on('data', (chunk) => {
+      received = Buffer.concat([received, chunk]);
+      const headerEnd = received.indexOf('\r\n\r\n');
+      if (headerEnd === -1) return;
+      const head = received.subarray(0, headerEnd);
+      const marker = Buffer.from(`${MAGPIE_SUBAGENT_HEADER}:`, 'ascii');
+      const idx = head.indexOf(marker);
+      if (idx !== -1) {
+        const lineEnd = head.indexOf('\r\n', idx);
+        rawHeaderLine = head.subarray(idx, lineEnd === -1 ? head.length : lineEnd).toString('utf8');
+      }
+      socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const { port } = server.address();
+  const headers = applyReviewHeaders(
+    { provider: 'magpie', baseURL: `http://127.0.0.1:${port}/v1`, purpose: REVIEW_PURPOSE },
+    new Headers(),
+  );
+  const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { headers: Object.fromEntries(headers) });
+  assert.equal(res.status, 200);
+  await res.text();
+  assert.equal(rawHeaderLine, `${MAGPIE_SUBAGENT_HEADER}: 自动审查`);
 });
 
 test('routeReview 在旧宿主仅提供 REVIEW_POLICY 前缀时补齐 purpose 供请求头钩子识别', async () => {
