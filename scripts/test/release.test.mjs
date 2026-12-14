@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  PLUGINS, REPOSITORY, compareVersions, formatReleaseNotes, githubClient, planReleases,
+  PLUGINS, REPOSITORY, compareVersions, formatReleaseNotes, githubClient, parsePackResult, planReleases,
   PUBLISH_VISIBILITY_DELAYS, publishRelease, registryMetadata, registryVersion, releaseNotes, validatePack, verifyPublished, waitForPublishedVersion,
 } from '../release.mjs';
 
@@ -135,6 +135,13 @@ test('手动补发：拒绝 main 之外的提交', (t) => {
   const unrelated = repo.commit();
   git(repo.cwd, 'checkout', '-q', 'main');
   assert.throws(() => planReleases({ cwd: repo.cwd, manual: true, plugin: 'tavily-search', sha: unrelated }), /merge-base 失败/);
+});
+
+test('打包结果兼容 npm 数组和按包名索引的对象，仅允许一个包', () => {
+  const pkg = { name: '@zhiqiangme/dsh-session-defaults' };
+  assert.deepEqual(parsePackResult(JSON.stringify([pkg])), pkg);
+  assert.deepEqual(parsePackResult(JSON.stringify({ [pkg.name]: pkg })), pkg);
+  for (const output of ['[]', '{}', '[{},{}]']) assert.throws(() => parsePackResult(output), /恰好/);
 });
 
 test('发布清单：检查入口、图标、补丁、LICENSE，并拒绝测试、凭据和二进制', () => {

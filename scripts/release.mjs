@@ -115,11 +115,18 @@ export function validatePack(plugin, manifest, packed) {
   }
 }
 
+export function parsePackResult(output) {
+  // npm 11 返回数组，npm 12 按包名索引。每个插件目录只能生成一个发布包。
+  const packages = Object.values(JSON.parse(output));
+  if (packages.length !== 1) throw new Error('npm pack 必须恰好生成一个包');
+  return packages[0];
+}
+
 function packPackage(plugin, manifest, cwd) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-release-'));
   try {
     // 发布 job 固定在 Linux；禁止生命周期脚本改变已经测试过的源码。
-    const [packed] = JSON.parse(command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', directory], join(cwd, plugin.directory)));
+    const packed = parsePackResult(command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', directory], join(cwd, plugin.directory)));
     validatePack(plugin, manifest, packed);
     const file = join(directory, packed.filename);
     const integrity = `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`;
