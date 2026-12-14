@@ -153,7 +153,7 @@ test('Cordis 中只重发审查请求，恢复成功不提问，连续失败只�
       new Questions(ctx);
     },
   });
-  const fiber = root.plugin(plugin, { chineseReason: false, reviewTimeoutMs: 0 });
+  const fiber = root.plugin(plugin, { chineseReason: false, reviewTimeoutMs: 0, onBlock: 'ask' });
   await fiber;
   t.after(() => fiber.dispose());
 
@@ -186,6 +186,47 @@ test('Cordis 中只重发审查请求，恢复成功不提问，连续失败只�
       cancel: ['gate', 'review'],
     }[scenario]);
   }
+});
+
+test('Cordis 默认配置下连续失败沿用 DSH 默认处理，不弹出询问卡片', async (t) => {
+  const root = new Context();
+  const trace = [];
+  let llm;
+  class Questions extends Service {
+    constructor(ctx) { super(ctx, 'userQuestions'); }
+    async ask() {
+      trace.push('ask');
+      return { answers: [] };
+    }
+  }
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      llm = new MockLlm(ctx);
+      new Questions(ctx);
+    },
+  });
+  const fiber = root.plugin(plugin, { chineseReason: false, reviewTimeoutMs: 0 });
+  await fiber;
+  t.after(() => fiber.dispose());
+
+  llm.respond = async function* () {
+    trace.push('review');
+    throw new Error('unavailable');
+  };
+  const exec = { name: 'read', agent: {} };
+  const result = await root.waterfall('tools/pre-execute', exec, async () => {
+    trace.push('gate');
+    try {
+      const stream = llm.stream({ provider: 'p', model: 'm', purpose: 'auto-review' });
+      for await (const _chunk of stream) { /* drain */ }
+      return { kind: 'allow' };
+    } catch (error) {
+      return { kind: 'deny', info: { code: 'AUTO_REVIEW_FAILED', reason: error.message } };
+    }
+  });
+  assert.equal(result.kind, 'deny');
+  assert.deepEqual(trace, ['gate', 'review', 'review']);
 });
 
 test('真实 Cordis：兄弟插件触发 llm-pi-ai/request-headers 时为 Magpie 自动审查请求注入用途头，卸载后停止注入', async () => {

@@ -291,7 +291,7 @@ export function createReviewChoiceListener(deps) {
     if (exec?.name === 'ask_user_question') return { kind: 'allow' };
     const gate = await next();
     try {
-      if (String(deps.onBlock() ?? 'ask').trim().toLowerCase() === 'deny') return gate;
+      if (String(deps.onBlock() ?? 'deny').trim().toLowerCase() !== 'ask') return gate;
       const kind = reviewDenialKind(gate);
       if (kind === undefined) return gate;
       if (exec?.agent === undefined) return gate;

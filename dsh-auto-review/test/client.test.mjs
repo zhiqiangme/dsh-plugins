@@ -36,8 +36,27 @@ function loadClientBundle() {
   return { registration, exports: registration.factory(() => ({})) };
 }
 
-test('面板与后端均默认 60 秒，保留旧配置的自定义时长和不限时设置', () => {
+test('面板与后端默认策略一致，保留旧配置的自定义时长和不限时设置', () => {
   const { exports } = loadClientBundle();
+  const expectedPolicyDefaults = {
+    scope: 'all',
+    reviewTimeoutMs: 60_000,
+    onBlock: 'deny',
+    chineseReason: true,
+  };
+  for (const [key, value] of Object.entries(expectedPolicyDefaults)) {
+    assert.equal(readSettings({})[key], value);
+    assert.equal(exports.normalizeDraft({})[key], value);
+    assert.equal(exports.defaultDraft({})[key], value);
+  }
+  for (const [config, expected] of [
+    [{ onBlock: 'ask' }, 'ask'],
+    [{ onBlock: 'deny' }, 'deny'],
+    [{ onBlock: 'invalid' }, 'deny'],
+  ]) {
+    assert.equal(readSettings(config).onBlock, expected);
+    assert.equal(exports.normalizeDraft(config).onBlock, expected);
+  }
   for (const [config, expected] of [
     [{}, 60_000],
     [{ reviewTimeoutMs: -1 }, 60_000],

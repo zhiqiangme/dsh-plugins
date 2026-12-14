@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
       reviewInternet: true,
       reviewMcp: true,
       chineseReason: true,
-      onBlock: 'ask',
+      onBlock: 'deny',
       reviewTimeoutMs: 60_000,
     });
 
@@ -653,7 +653,7 @@ window.__ModuleLoader__.load({
         reviewInternet: source.reviewInternet !== false,
         reviewMcp: source.reviewMcp !== false,
         chineseReason: source.chineseReason !== false,
-        onBlock: rawOnBlock === 'deny' ? 'deny' : 'ask',
+        onBlock: rawOnBlock === 'ask' ? 'ask' : 'deny',
         reviewTimeoutMs: Number.isFinite(rawTimeout) && rawTimeout >= 0 ? Math.floor(rawTimeout) : DEFAULTS.reviewTimeoutMs,
       };
     }

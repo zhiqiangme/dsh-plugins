@@ -90,13 +90,15 @@ test('onBlock: ask 仅在明确点选放行一次时放行，维持拒绝或提�
   });
   assert.deepEqual(await errorListener(exec, async () => askGate), askGate);
 
-  // 4. onBlock: deny 恢复原有行为，不调 userQuestions
+  // 4. onBlock: deny（及未配置时的默认行为）沿用 DSH 默认处理，不调 userQuestions
   let asked = false;
-  const passthrough = createReviewChoiceListener({
-    onBlock: () => 'deny',
-    userQuestions: () => ({ async ask() { asked = true; return {}; } }),
-  });
-  assert.deepEqual(await passthrough(exec, async () => askGate), askGate);
+  for (const value of ['deny', undefined]) {
+    const passthrough = createReviewChoiceListener({
+      onBlock: () => value,
+      userQuestions: () => ({ async ask() { asked = true; return {}; } }),
+    });
+    assert.deepEqual(await passthrough(exec, async () => askGate), askGate);
+  }
   assert.equal(asked, false);
 });
 
