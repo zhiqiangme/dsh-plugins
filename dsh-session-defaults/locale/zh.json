@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话默认设置",
+    "description": "新会话自动开启智能体团队协作，按模型能力设置新建与切换时的推理等级。",
+    "detail": "locale/detail.zh.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session Defaults",
+    "description": "Set Agent Teams for new sessions and choose reasoning effort for new sessions and model switches.",
+    "detail": "locale/detail.en.md"
+  }
+}
