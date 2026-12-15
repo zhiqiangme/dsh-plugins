@@ -5,12 +5,11 @@
  *   1) 文案字典的值必须是字符串、中英文 key 一致（DSH 的 t() 只做 `{name}` 插值）；
  *   2) 两个 slot 的 key 逐字正确（写错不报错，只是卡片不出现）；
  *   3) 凭据只经 remote.credentials 写入，卡片没有任何读回密钥值的路径；
- *   4) renderCard 在各状态下的关键输出（接入/未接入、端口冲突、只读 key、测试结果、插件更新）。
+ *   4) renderCard 在各状态下的关键输出（接入/未接入、端口冲突、只读 key、测试结果与清除插件数据）。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { webcrypto } from 'node:crypto';
 
 const SOURCE = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
 /** 宿主按 npm 包名登记客户端模块、寻址插件页卡片；行 id 则沿用改作用域包之前的名字。 */
@@ -27,9 +26,9 @@ const React = {
   useEffect: () => {},
 };
 
-function loadModule({ withPrimitives = true, react = React, fetchImpl = globalThis.fetch, clipboard, crypto = webcrypto } = {}) {
+function loadModule({ withPrimitives = true, react = React, fetchImpl = globalThis.fetch } = {}) {
   let registration;
-  const window = { __ModuleLoader__: { load: (value) => { registration = value; } }, navigator: { clipboard }, crypto };
+  const window = { __ModuleLoader__: { load: (value) => { registration = value; } }, navigator: {} };
   const document = {
     querySelector: () => null,
     createElement: () => ({ dataset: {}, textContent: '' }),
@@ -276,9 +275,12 @@ test('卡片注册到两个 slot，key 逐字等于包名与行 id；宿主 UI �
 });
 
 test('注入给卡片的 api 只有写凭据与描述的能力，没有读值路径', async () => {
-  const { cards, calls } = boot();
+  const { cards, calls, module } = boot();
   const { api } = cards[0].spec.inject();
-  assert.deepEqual(Object.keys(api).sort(), ['apiForm', 'describe', 'onCredentialUpdated', 'selectionForm', 'setKey', 'unsetKey', 'updater', 'webForm']);
+  assert.deepEqual(Object.keys(api).sort(), ['apiForm', 'describe', 'onCredentialUpdated', 'selectionForm', 'setKey', 'unsetKey', 'webForm']);
+  assert.equal('createPluginUpdater' in module, false);
+  assert.equal('connectPluginManager' in module, false);
+  assert.equal('pinnedInstallSpec' in module, false);
   await api.setKey('TAVILY_API_KEY', 'tvly-x');
   await api.unsetKey('TAVILY_API_KEY');
   assert.deepEqual(calls, [
@@ -295,7 +297,6 @@ test('首屏（全部加载中）能渲染，不抛错', () => {
   assert.match(text, /Tavily 联网搜索/);
   assert.match(text, /正在读取插件状态/);
   assert.match(text, /正在读取网页搜索设置/);
-  assert.match(text, /正在检查更新/);
   assert.equal(typeof t('title'), 'string');
 });
 
@@ -740,395 +741,9 @@ test('webModel（DSH 0.3.0）：web-deepseek-api 改用 searchBaseURL / searchAp
   assert.equal(staleUser.overridden, false);
 });
 
-/** 「插件更新」区块的基准状态：宿主有官方更新接口、列出了兼容新版本，没有进行中的任务。 */
-function updateModel(overrides = {}) {
-  return readyModel({
-    update: {
-      version: { phase: 'ready', ok: true, currentVersion: '26.10.11', latestVersion: '26.10.12', updateAvailable: true },
-      manager: { phase: 'ready', candidate: '26.10.12', registry: 'https://registry.npmjs.org/', installedVersion: '26.10.11' },
-      busy: false,
-      ...overrides,
-    },
-  });
-}
-
-const VERSION_ROUTE = '/plugins/dsh-tavily-search/version';
-const UP_TO_DATE = { phase: 'ready', ok: true, currentVersion: '26.10.12', latestVersion: '26.10.12', updateAvailable: false };
 const text = (tree) => collectText(tree).join('|');
-const pinnedOf = (tree) => collect(tree, (node) => node.type === 'details' && node.props.key === 'pinnedInstall')[0];
-const hasUpdateButton = (tree) => buttons(tree).some((node) => collectText(node.children).join('').startsWith('更新到'));
 /** 让挂起的 promise 链跑完。 */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-/** rc.3 的插件管理器：listBundles 带安装来源，没有 listVersions / updateBundle。 */
-function legacyManager(extra = {}) {
-  const bundle = { name: PACKAGE_NAME, version: '26.10.11', source: `${PACKAGE_NAME}@26.10.11`, availability: 'profile', official: false, ...extra };
-  return { bundle, manager: { listBundles: async () => ({ ok: true, value: [bundle] }) } };
-}
-
-/**
- * 直接驱动共享更新器：manager 缺省是带官方更新接口的宿主。
- * version 是 version 路由的答复，测试可以改它模拟 npm 上出了新版。
- */
-function updaterHarness({ manager, result, versions, bundle, crypto, version } = {}) {
-  const calls = [];
-  const events = new Map();
-  const versionPayload = version ?? { ...updateModel().update.version };
-  const fetcher = async (path, options = {}) => {
-    calls.push(['fetch', path, options.method ?? 'GET']);
-    assert.match(path, /^\/plugins\/dsh-tavily-search\/version(?:\?force=1)?$/);
-    return { ok: true, status: 200, json: async () => versionPayload };
-  };
-  const module = loadModule({ fetchImpl: fetcher, crypto });
-  const remote = {
-    $on: (event, listener) => { events.set(event, listener); return () => events.delete(event); },
-    pluginManager: manager ?? {
-      listBundles: async () => ({ ok: true, value: [bundle ?? { name: PACKAGE_NAME, version: '26.10.11', source: PACKAGE_NAME + '@26.10.11', availability: 'profile', updatable: true }] }),
-      listVersions: async (name, options) => {
-        calls.push(['listVersions', name, options]);
-        return { ok: true, value: versions ?? { status: 'listed', installed: '26.10.11', registry: 'https://registry.example/', versions: [
-          { version: '26.10.12', bundle: true, prerelease: false, tags: ['latest'] },
-        ] } };
-      },
-      updateBundle: async (...args) => {
-        calls.push(['updateBundle', ...args]);
-        return typeof result === 'function' ? result(...args) : { ok: true, value: result ?? {
-          from: '26.10.11', to: '26.10.12', step: 'install',
-          result: { changed: true, application: 'restart-required', version: '26.10.12' },
-        } };
-      },
-    },
-  };
-  return { module, updater: module.createPluginUpdater(remote), remote, calls, events, versionPayload };
-}
-
-const fetched = (calls) => calls.filter((call) => call[0] === 'fetch').map((call) => call[1]);
-
-test('官方更新：宿主缺少更新接口时只读取版本信息', async () => {
-  for (const variant of ['none', 'legacy', 'throws']) {
-    const h = updaterHarness({ manager: variant === 'legacy' ? legacyManager().manager : {} });
-    if (variant === 'throws') {
-      // 读未声明的 remote.pluginManager 时 cordis 直接抛错
-      Object.defineProperty(h.remote, 'pluginManager', { get: () => { throw new Error('cannot get property without inject'); } });
-    }
-    await h.updater.check();
-    const snapshot = h.updater.getSnapshot();
-    assert.equal(snapshot.manager.phase, 'unsupported');
-    assert.equal(snapshot.version.latestVersion, '26.10.12');
-    await h.updater.startUpdate();
-    assert.deepEqual(fetched(h.calls), [VERSION_ROUTE]);
-    assert.equal(h.updater.getSnapshot().operation, undefined);
-    assert.equal(h.calls.some((call) => call[0] !== 'fetch'), false);
-    await h.updater.check(true);
-    assert.ok(fetched(h.calls).includes(`${VERSION_ROUTE}?force=1`));
-  }
-});
-
-test('官方更新：明确版本和查询注册表传给宿主，重复点击只提交一次，进度按 requestId 隔离', async () => {
-  let finish;
-  const h = updaterHarness({ result: () => new Promise(resolve => { finish = resolve; }) });
-  await h.updater.check();
-  const first = h.updater.startUpdate();
-  assert.equal(h.updater.startUpdate(), first);
-  await flush();
-  const call = h.calls.find(c => c[0] === 'updateBundle');
-  assert.equal(call[1], PACKAGE_NAME);
-  assert.equal(call[2], '26.10.12');
-  assert.deepEqual(Object.keys(call[3]).sort(), ['registry', 'requestId']);
-  assert.equal(call[3].registry, 'https://registry.example/');
-  assert.match(call[3].requestId, /^[0-9a-f-]{36}$/);
-  const emit = h.events.get('plugin-manager/update-state');
-  emit({ requestId: 'other', step: 'restoring' });
-  assert.equal(h.updater.getSnapshot().operation.step, 'checking');
-  emit({ requestId: call[3].requestId, step: 'installing' });
-  assert.equal(h.updater.getSnapshot().operation.step, 'installing');
-  finish({ ok: true, value: { from: '26.10.11', to: '26.10.12', step: 'install',
-    result: { application: 'restart-required', version: '26.10.12' } } });
-  await first;
-  assert.equal(h.updater.getSnapshot().operation.state, 'succeeded');
-  assert.equal(h.updater.getSnapshot().operation.outcome.restartRequired, true);
-  assert.equal(h.updater.getSnapshot().manager.candidate, undefined);
-  assert.equal(h.events.size, 0);
-  assert.equal(h.calls.filter(c => c[0] === 'updateBundle').length, 1);
-  assert.deepEqual(fetched(h.calls), [VERSION_ROUTE]);
-});
-
-test('官方更新：卡片取消订阅不取消宿主操作，新卡片能读共享进度与结果', async () => {
-  let finish;
-  const h = updaterHarness({ result: () => new Promise(resolve => { finish = resolve; }) });
-  await h.updater.check();
-  let observed = 0;
-  const off = h.updater.subscribe(() => observed++);
-  const pending = h.updater.startUpdate();
-  off();
-  await flush();
-  assert.equal(h.updater.getSnapshot().busy, true);
-  const seen = observed;
-  finish({ ok: true, value: { from: '26.10.11', to: '26.10.12', step: 'install', result: { application: 'applied', version: '26.10.12' } } });
-  await pending;
-  assert.equal(observed, seen);
-  assert.equal(h.updater.getSnapshot().operation.state, 'succeeded');
-});
-
-test('官方更新：非安全 HTTP 页面没有 randomUUID 时仍能提交合法请求 ID', async () => {
-  const h = updaterHarness({ crypto: { getRandomValues: value => webcrypto.getRandomValues(value) } });
-  await h.updater.check();
-  await h.updater.startUpdate();
-  const call = h.calls.find(c => c[0] === 'updateBundle');
-  assert.match(call[3].requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-  assert.equal(h.updater.getSnapshot().operation.state, 'succeeded');
-});
-
-test('官方更新：本地、托管及不可更新安装不查询可用版本，也不提交更新', async () => {
-  for (const extra of [{ source: 'file:D:/source', updatable: false }, { official: true, availability: 'installation', updatable: false }, { updatable: false }]) {
-    const h = updaterHarness({ bundle: { name: PACKAGE_NAME, version: '26.10.11', ...extra } });
-    await h.updater.check();
-    assert.equal(h.updater.getSnapshot().manager.phase, 'blocked');
-    await h.updater.startUpdate();
-    assert.deepEqual(h.calls.map(c => c[0]), ['fetch']);
-  }
-});
-
-test('官方更新：跳过不兼容、弃用、预发布、非 bundle 版本，采用宿主兼容正式版', async () => {
-  const versions = { status: 'listed', installed: '26.10.11', registry: null, versions: [
-    { version: '27.1.1', bundle: true, prerelease: false, incompatible: {} },
-    { version: '26.11.2', bundle: true, prerelease: false, deprecated: 'retired' },
-    { version: '26.11.1-rc.1', bundle: true, prerelease: true },
-    { version: '26.10.31', bundle: false, prerelease: false },
-    { version: '26.10.12', bundle: true, prerelease: false },
-  ] };
-  const h = updaterHarness({ versions });
-  await h.updater.check();
-  assert.equal(h.updater.getSnapshot().manager.candidate, '26.10.12');
-  versions.versions.pop();
-  await h.updater.check(true);
-  assert.equal(h.updater.getSnapshot().manager.candidate, undefined);
-  await h.updater.startUpdate();
-  assert.equal(h.calls.some(c => c[0] === 'updateBundle'), false);
-});
-
-test('官方更新：版本列表按已装版本缓存；npm 已是最新时不列，「检查更新」照样去列', async () => {
-  const listed = (h) => h.calls.filter((call) => call[0] === 'listVersions').length;
-  const h = updaterHarness();
-  await h.updater.check();
-  await h.updater.check();
-  assert.equal(listed(h), 1, '重新挂载复用缓存，不在宿主上再跑一串 pnpm view');
-  await h.updater.check(true);
-  assert.equal(listed(h), 2);
-
-  const quiet = updaterHarness({ version: { ...UP_TO_DATE, currentVersion: '26.10.11', latestVersion: '26.10.11' } });
-  await quiet.updater.check();
-  assert.equal(listed(quiet), 0);
-  assert.equal(quiet.updater.getSnapshot().manager.phase, 'ready');
-  assert.equal(quiet.updater.getSnapshot().manager.candidate, undefined);
-  await quiet.updater.check(true);
-  assert.equal(listed(quiet), 1);
-  assert.equal(quiet.updater.getSnapshot().manager.candidate, '26.10.12', 'npm 落后于宿主注册表时，手动检查仍能找到新版本');
-  await quiet.updater.check();
-  assert.equal(listed(quiet), 1);
-  assert.equal(quiet.updater.getSnapshot().manager.candidate, '26.10.12', '缓存期内重新挂载不丢掉刚查到的版本');
-});
-
-test('官方更新：查询失败与不支持分开显示，恢复连接后可以重新检查', async () => {
-  const versions = { status: 'refused', problem: 'network', reason: 'offline' };
-  const h = updaterHarness({ versions });
-  await h.updater.check();
-  assert.equal(h.updater.getSnapshot().manager.phase, 'error');
-  assert.equal(h.updater.getSnapshot().manager.reason, 'offline');
-  await h.updater.startUpdate();
-  assert.equal(h.calls.some(c => c[0] === 'updateBundle'), false);
-  Object.assign(versions, { status: 'listed', installed: '26.10.11', versions: [], registry: null });
-  await h.updater.check();
-  assert.equal(h.updater.getSnapshot().manager.phase, 'ready');
-});
-
-test('官方更新：失败、取消、回滚成功、回滚失败、版本不符与连接中断不会误报成功', async () => {
-  const failed = { application: 'failed', error: { diagnostic: 'install failed' } };
-  const cases = [
-    [{ from: '26.10.11', step: 'install', result: failed }, 'failed'],
-    [{ from: '26.10.11', step: 'install', result: { application: 'cancelled' } }, 'cancelled'],
-    [{ from: '26.10.11', step: 'install', result: failed, restore: { application: 'applied', version: '26.10.11' } }, 'rolled-back'],
-    [{ from: '26.10.11', step: 'install', result: failed, restore: failed }, 'failed'],
-    [{ from: '26.10.11', step: 'install', result: { application: 'applied', version: '26.10.10' } }, 'failed'],
-    [{ from: '26.10.11', step: 'remove', result: { application: 'applied', version: '26.10.12' } }, 'failed'],
-  ];
-  for (const [result, state] of cases) {
-    const h = updaterHarness({ result });
-    await h.updater.check();
-    await h.updater.startUpdate();
-    assert.equal(h.updater.getSnapshot().operation.state, state);
-    assert.equal(h.updater.getSnapshot().busy, false);
-    if (result.restore?.application === 'failed') assert.equal(h.updater.getSnapshot().operation.restoreFailure, 'install failed');
-  }
-  for (const result of [async () => { throw new Error('connection reset'); }, async () => ({ ok: false, error: { message: 'host lost' } })]) {
-    const h = updaterHarness({ result });
-    await h.updater.check();
-    await h.updater.startUpdate();
-    assert.equal(h.updater.getSnapshot().operation.unknown, true);
-    assert.equal(h.updater.getSnapshot().operation.state, 'failed');
-  }
-});
-
-test('官方更新：重新检查以实际安装版本为准，不沿用外部重装之前的成功状态', async () => {
-  const bundle = { name: PACKAGE_NAME, version: '26.10.11', updatable: true };
-  const versions = { status: 'listed', installed: '26.10.11', registry: null, versions: [
-    { version: '26.10.12', bundle: true, prerelease: false },
-  ] };
-  const h = updaterHarness({ bundle, versions });
-  await h.updater.check();
-  await h.updater.startUpdate();
-  bundle.version = versions.installed = '26.10.12';
-  versions.versions = [];
-  await h.updater.check();
-  assert.equal(h.updater.getSnapshot().operation.state, 'succeeded');
-  bundle.version = versions.installed = '26.10.11';
-  versions.versions = [{ version: '26.10.12', bundle: true, prerelease: false }];
-  await h.updater.check();
-  assert.equal(h.updater.getSnapshot().operation, undefined);
-  assert.equal(h.updater.getSnapshot().manager.candidate, '26.10.12');
-});
-
-test('官方更新：插件管理器广播变更时静默重读；宿主不认识该事件也不影响卡片注册', async () => {
-  const h = updaterHarness();
-  await h.updater.check();
-  const pending = h.updater.refresh();
-  assert.equal(h.updater.getSnapshot().version.phase, 'ready', '静默重读不把区块切成"正在检查"');
-  assert.equal(h.updater.getSnapshot().manager.phase, 'ready');
-  await pending;
-  assert.equal(h.updater.getSnapshot().manager.candidate, '26.10.12');
-
-  const { events } = boot();
-  assert.equal(typeof events.get('plugin-manager/changed'), 'function');
-  const original = console.warn;
-  console.warn = () => {};
-  try {
-    const { cards } = boot({ $on: (event) => {
-      if (event === 'plugin-manager/changed') throw new Error('unknown event');
-      return () => {};
-    } });
-    assert.equal(cards.length, 2);
-  } finally {
-    console.warn = original;
-  }
-});
-
-test('插件更新 UI：官方接口只给宿主确认的兼容正式版；本地、托管与不可更新安装不给按钮，也不给指定版本安装', () => {
-  const { module, t } = boot();
-  const view = (overrides) => render(module.renderCard(updateModel(overrides), actions, t));
-  const current = view();
-  assert.ok(buttonByLabel(current, '更新到 v26.10.12'));
-  assert.match(text(current), /当前运行版本：\|v26\.10\.11/);
-  assert.match(text(current), /npm 最新版本：\|v26\.10\.12/);
-  assert.equal(pinnedOf(current), undefined);
-  for (const [manager, hint] of [
-    [{ phase: 'blocked', local: true }, /从本地目录安装/],
-    [{ phase: 'blocked', managed: true }, /由 DSH 统一管理/],
-    [{ phase: 'blocked' }, /不支持更新此安装/],
-    [{ phase: 'ready' }, /暂未提供可更新的兼容正式版/],
-    [{ phase: 'ready', candidate: '26.10.11', installedVersion: '26.10.11' }, /暂未提供可更新的兼容正式版/],
-  ]) {
-    const tree = view({ manager });
-    assert.equal(hasUpdateButton(tree), false);
-    assert.match(text(tree), hint);
-    assert.equal(pinnedOf(tree), undefined, '官方已给出结论时不建议绕过它的更新资格');
-  }
-  const failed = view({ manager: { phase: 'error', reason: 'offline' } });
-  assert.match(text(failed), /官方插件管理器检查失败：offline/);
-  assert.equal(pinnedOf(failed).props.open, false);
-});
-
-test('插件更新 UI：已是最新时不显示"为什么不能一键更新"的说明', () => {
-  const { module, t } = boot();
-  const view = (overrides) => render(module.renderCard(updateModel(overrides), actions, t));
-  for (const overrides of [
-    { manager: { phase: 'unsupported' } },
-    { manager: { phase: 'blocked', local: true } },
-    { manager: { phase: 'blocked', managed: true } },
-    { manager: { phase: 'blocked' } },
-    { manager: { phase: 'ready' } },
-  ]) {
-    const unavailable = (tree) => collect(tree, (node) => node.props.key === 'unavailable');
-    assert.equal(unavailable(view(overrides)).length, 1);
-    const latest = view({ ...overrides, version: UP_TO_DATE });
-    assert.equal(unavailable(latest).length, 0);
-    assert.equal(pinnedOf(latest), undefined);
-    assert.match(text(latest), /已是最新/);
-  }
-});
-
-test('插件更新 UI：官方更新显示宿主阶段、重启提示与恢复失败；不给强制更新和重启按钮', () => {
-  const { module, t } = boot();
-  const view = (overrides) => render(module.renderCard(updateModel(overrides), actions, t));
-  const running = view({ busy: true, operation: { state: 'running', step: 'restoring' } });
-  assert.match(text(running), /正在恢复旧版本/);
-  assert.equal(buttonByLabel(running, '检查更新').props.disabled, true);
-  const done = view({ operation: { state: 'succeeded', installedVersion: '26.10.12', outcome: { restartRequired: true } } });
-  assert.match(text(done), /等待重启/);
-  assert.match(text(done), /重启 DSH 后生效/);
-  assert.equal(hasUpdateButton(done), false);
-  const rolledBack = view({ operation: { state: 'rolled-back', installedVersion: '26.10.11', failure: { message: 'install error' }, outcome: {} } });
-  assert.match(text(rolledBack), /更新失败：install error 更新已回滚，插件保持在 v26\.10\.11。/);
-  const failed = view({ operation: { state: 'failed', failure: { message: 'install error' }, restoreFailure: 'offline', unknown: true } });
-  assert.match(text(failed), /恢复旧版本失败：offline/);
-  assert.match(text(failed), /未能确认更新结果/);
-  for (const tree of [running, done, rolledBack, failed]) {
-    assert.equal(buttonByLabel(tree, '立即重启 DSH'), undefined);
-    assert.equal(buttonByLabel(tree, '强制更新'), undefined);
-  }
-});
-
-test('官方更新 UI：npm latest 滞后不隐藏官方新版本；两处卡片共享更新器', () => {
-  const { module, t, cards } = boot();
-  assert.equal(cards[0].spec.inject().api.updater, cards[1].spec.inject().api.updater);
-  const tree = render(module.renderCard(updateModel({ version: {
-    phase: 'ready', currentVersion: '26.10.11', latestVersion: '26.10.11', updateAvailable: false,
-  } }), actions, t));
-  assert.match(text(tree), /有新版本/);
-  assert.ok(buttonByLabel(tree, '更新到 v26.10.12'));
-});
-
-test('插件更新 UI：已是最新 / 检查失败', () => {
-  const { module, t } = boot();
-  const latest = render(module.renderCard(updateModel({ version: UP_TO_DATE, manager: { phase: 'ready', installedVersion: '26.10.12' } }), actions, t));
-  assert.match(text(latest), /已是最新/);
-  assert.equal(hasUpdateButton(latest), false);
-
-  const failed = render(module.renderCard(updateModel({ version: { phase: 'error', currentVersion: '26.10.11', reason: '连不上注册表' } }), actions, t));
-  assert.match(text(failed), /检查更新失败：连不上注册表/);
-  assert.match(text(failed), /当前运行版本：\|v26\.10\.11/);
-  assert.equal(buttonByLabel(failed, '检查更新').props.disabled, false);
-});
-
-test('插件更新 UI：缺少官方更新接口时提示升级 DSH，并提供指定版本安装指引', () => {
-  const { module, t } = boot();
-  const tree = render(module.renderCard(updateModel({ manager: { phase: 'unsupported' } }), actions, t));
-  assert.equal(hasUpdateButton(tree), false);
-  assert.match(text(tree), /缺少官方插件更新接口。请升级 DSH/);
-  assert.equal(pinnedOf(tree).props.open, true);
-});
-
-test('指定版本安装：版本规格校验与卡片复制动作，剪贴板失败时保留手动复制', async () => {
-  const { module } = boot();
-  assert.equal(module.pinnedInstallSpec('v26.10.17'), PACKAGE_NAME + '@26.10.17');
-  assert.equal(module.pinnedInstallSpec('27.1.1-rc.1+build.2'), `${PACKAGE_NAME}@27.1.1-rc.1+build.2`);
-  for (const value of [undefined, 'latest', '^26.10.17', '26.10.17.1', 'https://example.com/pkg.tgz', '26.10.17 --force']) assert.equal(module.pinnedInstallSpec(value), undefined);
-  for (const clipboard of [{ writeText: async value => { assert.equal(value, PACKAGE_NAME + '@26.10.12'); } }, undefined]) {
-    const update = updateModel({ manager: { phase: 'unsupported' } }).update;
-    // 卡片自身有 12 个 useState（含 web/api/selection 三份设置快照），之后是 useUpdater 的快照与提示
-    const states = new Array(12);
-    states.push(update, undefined);
-    let index = 0;
-    const react = { ...React, useState: initial => {
-      const slot = index++;
-      if (!(slot in states)) states[slot] = typeof initial === 'function' ? initial() : initial;
-      return [states[slot], value => { states[slot] = typeof value === 'function' ? value(states[slot]) : value; }];
-    } };
-    const { cards } = boot({ react, clipboard });
-    const view = () => { index = 0; return render(cards[0].component(cards[0].spec.inject())); };
-    await buttonByLabel(view(), '复制包名和版本').props.onClick();
-    assert.match(text(view()), clipboard ? /已复制/ : /手动复制/);
-  }
-});
 
 const tabs = (tree) => collect(tree, (node) => node.props?.role === 'tab');
 const panels = (tree) => collect(tree, (node) => node.props?.role === 'tabpanel');
@@ -1139,9 +754,9 @@ const tabMark = (tree, label) => {
   return collect(target, (node) => node.props?.className === 'dsm-tv-mark')[0]?.props['data-tone'];
 };
 
-test('页签：四个面板都渲染、只显示当前页；未知页签退回 API Key', () => {
+test('页签：有可清除数据时显示四个页签，无数据时不显示空「插件」页签；未知页签退回 API Key', () => {
   const { module, t } = boot();
-  const tree = (tab) => render(module.renderCard({ ...updateModel(), tab }, { selectTab: noop }, t));
+  const tree = (tab) => render(module.renderCard({ ...readyModel(), tab }, { selectTab: noop }, t));
   assert.deepEqual(tabs(tree('keys')).map((node) => collectText(node).join('')), ['API Key', '网页搜索', '搜索接口', '插件']);
   assert.deepEqual(panels(tree('server')).map((node) => [node.props.id, node.props.hidden]), [
     ['dsm-tv-panel-keys', true],
@@ -1151,46 +766,49 @@ test('页签：四个面板都渲染、只显示当前页；未知页签退回 A
   ]);
   assert.equal(panels(tree('nowhere'))[0].props.hidden, false);
   assert.equal(tabs(tree('web'))[1].props['aria-selected'], true);
+
+  const nothing = render(
+    module.renderCard(
+      readyModel({
+        keys: { phase: 'ready', slots: slots([]) },
+        web: { phase: 'ready', baseURL: '', overridden: false, writable: true },
+        tab: 'plugin',
+      }),
+      { selectTab: noop },
+      t,
+    ),
+  );
+  assert.deepEqual(tabs(nothing).map((node) => collectText(node).join('')), ['API Key', '网页搜索', '搜索接口']);
+  assert.equal(panels(nothing)[0].props.hidden, false);
 });
 
-test('页签归属：插件页放更新与清除，API Key 页放申请链接', () => {
+test('页签归属：插件页放清除插件数据，API Key 页放申请链接', () => {
   const { module, t } = boot();
-  const tree = render(module.renderCard(updateModel(), { selectTab: noop }, t));
+  const tree = render(module.renderCard(readyModel(), { selectTab: noop }, t));
   const panel = (id) => text(panels(tree).find((node) => node.props.id === `dsm-tv-panel-${id}`));
   assert.match(panel('keys'), /app\.tavily\.com/);
   assert.match(panel('web'), /网页搜索接入/);
   assert.match(panel('server'), /测试搜索/);
-  assert.match(panel('plugin'), /插件更新/);
   assert.match(panel('plugin'), /清除插件数据/);
+  assert.doesNotMatch(panel('plugin'), /插件更新/);
 });
 
-test('头部状态：汇总 key、接入、接口与版本，点击跳到对应页签', () => {
+test('头部状态：汇总 key、接入与接口，点击跳到对应页签', () => {
   const { module, t } = boot();
   const selected = [];
-  const tree = render(module.renderCard(updateModel(), { selectTab: (id) => selected.push(id) }, t));
+  const tree = render(module.renderCard(readyModel(), { selectTab: (id) => selected.push(id) }, t));
   assert.equal(chipOf(tree, 'API Key').props['data-tone'], 'ok');
   assert.match(text(chipOf(tree, 'API Key')), /1 个/);
   assert.match(text(chipOf(tree, '网页搜索')), /已接入/);
   assert.match(text(chipOf(tree, '搜索接口')), /运行中/);
-  assert.match(text(chipOf(tree, 'v26.10.11')), /有新版本/);
   for (const node of chips(tree)) node.props.onClick();
-  assert.deepEqual(selected, ['keys', 'web', 'server', 'plugin']);
+  assert.deepEqual(selected, ['keys', 'web', 'server']);
 });
 
-test('页签提醒：只标需要处理的状态，刚更新成功后不再提醒', () => {
+test('页签提醒：只标需要处理的状态，全部正常时保持干净', () => {
   const { module, t } = boot();
-  const healthy = readyModel({ update: { ...updateModel().update, version: { phase: 'ready', currentVersion: '26.10.12', latestVersion: '26.10.12', updateAvailable: false } } });
-  let tree = render(module.renderCard(healthy, { selectTab: noop }, t));
+  let tree = render(module.renderCard(readyModel(), { selectTab: noop }, t));
   assert.deepEqual(['API Key', '网页搜索', '搜索接口', '插件'].map((label) => tabMark(tree, label)), [undefined, undefined, undefined, undefined]);
-
-  tree = render(module.renderCard(updateModel(), { selectTab: noop }, t));
-  assert.equal(tabMark(tree, '插件'), 'accent');
-
-  const updated = updateModel();
-  updated.update = { ...updated.update, operation: { state: 'succeeded', installedVersion: '26.10.12' } };
-  tree = render(module.renderCard(updated, { selectTab: noop }, t));
-  assert.equal(tabMark(tree, '插件'), undefined);
-  assert.doesNotMatch(text(chipOf(tree, 'v26.10.11')), /有新版本/);
 
   const broken = readyModel({
     keys: { phase: 'ready', slots: slots([]) },
@@ -1634,44 +1252,6 @@ test('详情页首次挂载面板时回到顶部，同页重新挂载不打断�
   assert.equal(scroller.scrollTop, 300, '卸载和配置页以外的挂载都不动滚动位置');
 });
 
-test('官方更新：宿主拒绝卸载运行中的本插件时说明原因、补回启用状态，并展开指定版本重装', async () => {
-  const refusal = { from: '26.10.11', to: '26.10.12', step: 'remove', result: { application: 'failed', error: { code: 'bundle-in-use' } } };
-  const variants = [['applied', undefined], ['failed', 'lock-timeout'], ['missing', 'setBundleEnabled unavailable'], ['enabled', undefined]];
-  for (const [variant, expected] of variants) {
-    const reselected = [];
-    const h = updaterHarness({ manager: {
-      listBundles: async () => ({ ok: true, value: [{ name: PACKAGE_NAME, version: '26.10.11', source: PACKAGE_NAME + '@26.10.11', availability: 'profile', updatable: true, enabled: variant === 'enabled' }] }),
-      listVersions: async () => ({ ok: true, value: { status: 'listed', installed: '26.10.11', registry: 'https://registry.example/', versions: [{ version: '26.10.12', bundle: true, prerelease: false, tags: ['latest'] }] } }),
-      updateBundle: async () => ({ ok: true, value: refusal }),
-      ...(variant === 'missing' ? {} : {
-        setBundleEnabled: async (...args) => {
-          reselected.push(args);
-          return { ok: true, value: variant === 'failed' ? { application: 'failed', error: { code: 'lock-timeout' } } : { application: 'applied' } };
-        },
-      }),
-    } });
-    await h.updater.check();
-    await h.updater.startUpdate();
-    const { operation } = h.updater.getSnapshot();
-    assert.equal(operation.inUse, true, variant);
-    assert.equal(operation.reselectFailure, expected, variant);
-    assert.deepEqual(reselected, ['applied', 'failed'].includes(variant) ? [[PACKAGE_NAME, true]] : [], variant);
-  }
-});
-
-test('插件更新 UI：卸载被拒时说明原因与补回失败，并展开先关闭组件的重装步骤', () => {
-  const { module, t } = boot();
-  const operation = { state: 'failed', inUse: true, failure: { message: 'bundle-in-use' } };
-  const view = (overrides) => render(module.renderCard(updateModel(overrides), actions, t));
-  const refused = view({ operation });
-  assert.match(text(refused), /bundle-in-use/);
-  assert.doesNotMatch(text(refused), /自动补回失败/);
-  assert.equal(pinnedOf(refused).props.open, true);
-  assert.match(collectText(pinnedOf(refused)).join(' '), /先关闭「Tavily 联网搜索」组件/);
-  const lost = view({ operation: { ...operation, reselectFailure: 'lock-timeout' } });
-  assert.match(text(lost), /自动补回失败：lock-timeout/);
-});
-
 test('API Key 额度展示：加载中、剩余额度与进度条、低额度预警、按量付费、单 Key 限额与刷新按钮', () => {
   const { module, t } = boot();
   const calls = [];
@@ -1878,7 +1458,7 @@ test('打开卡片自动查额度：有 key 时走缓存自动请求 /usage，�
           }),
         };
       }
-      return { ok: true, status: 200, json: async () => ({ ok: true, currentVersion: '26.12.7', latestVersion: '26.12.7', updateAvailable: false }) };
+      throw new Error(`未预期的请求：${path}`);
     };
 
     const states = [];

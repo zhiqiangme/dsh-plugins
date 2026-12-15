@@ -11,7 +11,7 @@
  *   - `plugins.row.config`：key = `<包名>#<行 id>`，给本插件那一行一个"配置"入口。
  * key 必须逐字等于包名，写错不会报错——只是卡片不出现。
  *
- * 四块内容，各走既有的通道，本插件不自建存储：
+ * 三块核心内容，各走既有的通道，本插件不自建存储：
  *   1. API Key（可以多个）与剩余额度 —— 写入 / 删除走 `remote.credentials`（DSH 凭据库，与内置「网页搜索」页
  *      同一条路），值只往宿主写、从不读回；列表走宿主半侧的 keys 路由，只拿到"有没有配置、能不能改"
  *      和末 4 位（用来分辨要删哪个）；剩余额度走宿主半侧的 usage 路由（打开卡片自动查询、默认缓存 10 分钟，
@@ -24,11 +24,10 @@
  *      时操作 `configForms.get('web-deepseek-api')` 的 Search API 基础地址。两套都是把接口地址改成
  *      本插件的端点、凭据引用改成本插件的占位凭据，或恢复默认；新版接入还会把抓取提供方从
  *      `deepseek-fetch-api` 改回本地 HTTP（本插件只提供搜索，不做抓取）。
- *   4. 插件更新 —— 当前运行版本与 npm 最新版本由宿主半侧的 version 路由提供；
- *      更新资格、目标版本和安装都交给 DSH 官方 `remote.pluginManager`。
  *
- * 布局：头部（说明 + 状态）→ 页签。页签依次是 API Key / 网页搜索 / 搜索接口 / 插件（更新与卸载前清除）；
- * 各面板都渲染、只切 hidden，切页签不丢未提交的 key。头部状态可点击，跳到对应页签。
+ * 布局：头部（说明 + 状态）→ 页签。页签依次是 API Key / 网页搜索 / 搜索接口，有可清除的数据时
+ * 额外显示「插件」（卸载前清除插件数据）；各面板都渲染、只切 hidden，切页签不丢未提交的 key。
+ * 头部状态可点击，跳到对应页签。
  *
  * 样式：全部自带（data-plugin-css 标记，避免重复注入），类名统一 `dsm-tv-*`，
  * 颜色只取 `--dsw-alias-*` 令牌，跟随主题。密钥输入框优先用宿主的 SettingsSecretField，
@@ -122,22 +121,6 @@ window.__ModuleLoader__.load({
     /** Tavily 控制台：申请 / 查看 key。外链交给宿主用默认浏览器打开。 */
     const TAVILY_CONSOLE_URL = 'https://app.tavily.com/home';
 
-    /** 本插件的 npm 包名：DSH 插件管理器按它定位 profile 中的依赖。 */
-    const PACKAGE_NAME = '@zhiqiangme/dsh-tavily-search';
-    /** 宿主半侧的版本检查路由（lib/web.js），?force=1 绕过它的 10 分钟缓存。 */
-    const VERSION_PATH = '/plugins/dsh-tavily-search/version';
-    /**
-     * 官方 listVersions 每次要在宿主上跑 1 + 最多 20 次 `pnpm view`（versionListLimit 默认 20），
-     * 所以结果按已装版本缓存，时长与 version 路由一致；「检查更新」绕过缓存。
-     */
-    const VERSION_LIST_TTL_MS = 10 * 60 * 1000;
-    /** 官方 updateBundle 经 `plugin-manager/update-state` 报的阶段 → 文案 key。 */
-    const UPDATE_STEPS = {
-      checking: 'updateCheckingTarget',
-      removing: 'updateRemoving',
-      installing: 'updateInstalling',
-      restoring: 'updateRestoring',
-    };
     /** 搜索接口状态 → 徽标配色与文案 key。 */
     const SERVER_BADGE = {
       listening: ['ok', 'serverListening'],
@@ -180,7 +163,6 @@ window.__ModuleLoader__.load({
 .dsm-tv-chip[data-tone=ok] .dsm-tv-chip-dot{color:var(--dsw-alias-state-success-primary,#3fb950)}
 .dsm-tv-chip[data-tone=warn] .dsm-tv-chip-dot{color:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsm-tv-chip[data-tone=error] .dsm-tv-chip-dot{color:var(--dsw-alias-state-error-primary,#d92d20)}
-.dsm-tv-new{color:var(--dsw-alias-state-business-primary,#5686fe)}
 /* 横向滚动会连带裁掉纵向溢出：底线不能画在边框上，改用内阴影画分隔线，选中线压在它上面；焦点框也收进按钮内。 */
 .dsm-tv-tabs{display:flex;gap:2px;padding:0 10px;box-shadow:inset 0 -1px 0 var(--dsw-alias-border-l2,#36373b);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .dsm-tv-tab{appearance:none;position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 10px 9px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c6c9d0);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;transition:color .15s ease}
@@ -190,7 +172,6 @@ window.__ModuleLoader__.load({
 .dsm-tv-chip:focus-visible,.dsm-tv-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#5686fe);outline-offset:2px}
 .dsm-tv-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsm-tv-mark[data-tone=error]{background:var(--dsw-alias-state-error-primary,#d92d20)}
-.dsm-tv-mark[data-tone=accent]{background:var(--dsw-alias-state-business-primary,#5686fe)}
 .dsm-tv-panel{min-width:0;padding:16px 20px 20px}
 .dsm-tv-section+.dsm-tv-section{margin-top:18px;border-top:1px solid var(--dsw-alias-border-l2,#36373b);padding-top:16px}
 .dsm-tv-section-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -244,7 +225,6 @@ window.__ModuleLoader__.load({
 .dsm-tv-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .dsm-tv-field-label{color:var(--dsw-alias-label-primary,#e6e6e6);font-size:13px;font-weight:600}
 .dsm-tv-input{font:inherit;font-size:13px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,#36373b);background:var(--dsw-alias-bg-base,#1b1c20);color:var(--dsw-alias-label-primary,#e6e6e6);padding:8px 12px}
-.dsm-tv-install-spec{box-sizing:border-box;width:100%;margin-top:8px;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace)}
 .dsm-tv-list{margin:4px 0 0;padding-left:18px;color:var(--dsw-alias-label-tertiary,#999);font-size:12px;line-height:1.6}
 @media(max-width:640px){.dsm-tv-head,.dsm-tv-panel{padding-left:14px;padding-right:14px}}
 /* 换页签时内容从下方轻轻浮现；只动 opacity / transform，错峰延迟期间停在首帧。sibling-index() 不支持时退化为同时出现。 */
@@ -382,41 +362,6 @@ window.__ModuleLoader__.load({
       purgeDone: '现在可以去「插件」页卸载本插件。',
       webReadOnly: '本部署的设置为只读。',
       writeRejected: '宿主没有接受这次修改。',
-      updateTitle: '插件更新',
-      updateChecking: '正在检查更新…',
-      updateCheck: '检查更新',
-      updateCheckFailed: '检查更新失败：{reason}',
-      updateCurrent: '当前运行版本：',
-      updateLatestVersion: 'npm 最新版本：',
-      updateUpToDate: '已是最新',
-      updateAvailable: '有新版本',
-      updatePendingRestart: '等待重启',
-      updateNow: '更新到 v{version}',
-      updateUnsupported: '当前 DSH 版本缺少官方插件更新接口。请升级 DSH，或在「插件」页按下面的指定版本重新安装。',
-      updateLinked: '本插件从本地目录安装，请更新源码后重新运行安装脚本。',
-      updateManaged: '此安装由 DSH 统一管理，请通过宿主更新。',
-      updateRunning: '正在更新…',
-      updateCheckingTarget: '正在核对目标版本…',
-      updateManagerFailed: '官方插件管理器检查失败：{reason}',
-      updateSucceeded: '已更新到 v{version}。',
-      updateRestartHint: '重启 DSH 后生效。',
-      updateRestoreFailed: '恢复旧版本失败：{reason}。请在「插件」页检查并重新安装。',
-      updateFailed: '更新失败：{reason}',
-      updateInUse: 'DSH 无法在本插件运行时卸下它（bundle-in-use），没有安装新版本，当前版本照常运行。请按下面的指定版本手动重新安装。',
-      updateReselectFailed: 'DSH 拒绝卸载时已把本插件移出启用列表，自动补回失败：{reason}。重启 DSH 前请在「插件」页重新启用本插件。',
-      updateNoCompatible: '官方插件管理器暂未提供可更新的兼容正式版。',
-      updateNotUpdatable: '官方插件管理器不支持更新此安装，请在「插件」页查看安装来源。',
-      updatePinnedInstall: '按指定版本安装',
-      updatePinnedHint: '先复制下面的包名和版本。在「插件」页本插件详情里先关闭「Tavily 联网搜索」组件，再卸载本插件（插件仍在运行时 DSH 会拒绝卸载），然后在「添加插件」中粘贴安装，装好后重新打开该组件。指定版本可避免 latest 因发布观察期选到旧版。卸载前无需清除插件数据，安装后重启 DSH。',
-      updateCopySpec: '复制包名和版本',
-      updateSpecCopied: '已复制 {spec}。到「插件」页卸载后，添加这个指定版本。',
-      updateSpecCopyFailed: '复制失败，请选中包名和版本手动复制。',
-      updateCancelled: '更新已取消。',
-      updateRolledBack: '更新已回滚，插件保持在 v{version}。',
-      updateUnknown: '未能确认更新结果，请检查「插件」页的实际安装版本后重试。',
-      updateRemoving: '正在卸载旧版本…',
-      updateInstalling: '正在安装新版本…',
-      updateRestoring: '正在恢复旧版本…',
     };
 
     const en = {
@@ -538,41 +483,6 @@ window.__ModuleLoader__.load({
       purgeDone: 'You can now uninstall this plugin on the Plugins page.',
       webReadOnly: 'This deployment stores settings read-only.',
       writeRejected: 'The host did not accept the change.',
-      updateTitle: 'Plugin update',
-      updateChecking: 'Checking for updates…',
-      updateCheck: 'Check for updates',
-      updateCheckFailed: 'Update check failed: {reason}',
-      updateCurrent: 'Running version: ',
-      updateLatestVersion: 'Latest on npm: ',
-      updateUpToDate: 'up to date',
-      updateAvailable: 'update available',
-      updatePendingRestart: 'waiting for restart',
-      updateNow: 'Update to v{version}',
-      updateUnsupported: 'This DSH version lacks the official plugin update API. Upgrade DSH or reinstall the exact version below from the Plugins page.',
-      updateLinked: 'This plugin is installed from a local directory. Update its source and run the installer again.',
-      updateManaged: 'This installation is managed by DSH. Update it through the host.',
-      updateRunning: 'Updating…',
-      updateCheckingTarget: 'Checking the target version…',
-      updateManagerFailed: 'Official plugin manager check failed: {reason}',
-      updateSucceeded: 'Updated to v{version}.',
-      updateRestartHint: 'Restart DSH to apply it.',
-      updateRestoreFailed: 'Restoring the previous version failed: {reason}. Check and reinstall on the Plugins page.',
-      updateFailed: 'Update failed: {reason}',
-      updateInUse: 'DSH cannot remove this plugin while it runs (bundle-in-use). Nothing new was installed and the current version keeps running. Reinstall the exact version below by hand.',
-      updateReselectFailed: 'When DSH refused the removal it had already taken this plugin off the enabled list, and putting it back failed: {reason}. Enable the plugin again on the Plugins page before restarting DSH.',
-      updateNoCompatible: 'The official plugin manager offers no compatible stable update.',
-      updateNotUpdatable: 'The official plugin manager cannot update this installation. Check its source on the Plugins page.',
-      updatePinnedInstall: 'Install a specific version',
-      updatePinnedHint: 'Copy the package and version below first. On this plugin\'s Plugins page, turn off the “Tavily web search” component, then uninstall the plugin (DSH refuses to uninstall it while it runs), paste it into Add plugin, and turn the component back on. An exact version prevents latest from selecting an older release during the release-age wait. Keep the plugin data, then restart DSH after installation.',
-      updateCopySpec: 'Copy package and version',
-      updateSpecCopied: 'Copied {spec}. Uninstall on the Plugins page, then add this exact version.',
-      updateSpecCopyFailed: 'Could not copy. Select the package and version and copy it manually.',
-      updateCancelled: 'Update cancelled.',
-      updateRolledBack: 'Update rolled back; the plugin stays at v{version}.',
-      updateUnknown: 'The update outcome could not be confirmed. Check the installed version on the Plugins page before retrying.',
-      updateRemoving: 'Removing the previous version…',
-      updateInstalling: 'Installing the new version…',
-      updateRestoring: 'Restoring the previous version…',
     };
 
     function ensureStyle() {
@@ -624,438 +534,6 @@ window.__ModuleLoader__.load({
     function sameEndpoint(a, b) {
       const norm = (value) => String(value ?? '').trim().replace(/\/+$/, '').toLowerCase();
       return norm(a) !== '' && norm(a) === norm(b);
-    }
-
-    /** 官方管理结果 → 一句可展示的原因：管理错误的诊断，其次 pnpm 失败分类，最后是应用状态本身。 */
-    function managementReason(result) {
-      return result?.error?.diagnostic ?? result?.error?.code ?? result?.packageResult?.kind ?? result?.application ?? 'invalid response';
-    }
-
-    /**
-     * 官方管理结果里算作"已装上"的应用状态：立即生效、等重启生效，
-     * 以及 overridden（已写入 profile，只是启用状态被更高优先级的配置层盖住）。
-     */
-    const APPLIED_STATES = new Set(['applied', 'restart-required', 'overridden']);
-    /** 宿主拒绝卸载运行中插件时的错误码。 */
-    const IN_USE = 'bundle-in-use';
-
-    /**
-     * 官方 updateBundle 的结果 → 卡片上的任务状态。只有走到安装步骤、宿主报已装上、且装上的正是目标版本
-     * 才算成功；带 restore 时再核对装回的是不是原来的版本。
-     */
-    function officialOutcome(value, target) {
-      const result = value?.result;
-      const application = result?.application;
-      if (value?.restore) {
-        const restored = value.restore;
-        const restoredOK = APPLIED_STATES.has(restored.application) && restored.version === value.from;
-        return {
-          state: restoredOK ? 'rolled-back' : 'failed',
-          installedVersion: restored.version,
-          failure: { message: managementReason(result) },
-          restoreFailure: restoredOK ? undefined : managementReason(restored),
-          outcome: { restartRequired: restored.application === 'restart-required' },
-        };
-      }
-      if (application === 'cancelled') return { state: 'cancelled' };
-      // removeBundle 先把本插件移出启用列表并热重载，重载后本插件仍在运行才拒绝：什么都没装，旧版本照常运行，
-      // 但启用状态已被移出（见 reselect）。
-      if (value?.step === 'remove' && result?.error?.code === IN_USE) {
-        return { state: 'failed', inUse: true, failure: { message: managementReason(result) } };
-      }
-      if (value?.step === 'install' && APPLIED_STATES.has(application) && result.version === target) {
-        return {
-          state: 'succeeded',
-          installedVersion: result.version,
-          outcome: { restartRequired: application === 'restart-required' },
-        };
-      }
-      // 宿主明确报 failed 时原因可信；其余情况（版本不符、停在卸载步骤等）说不清实际装了什么，提示去核对
-      return { state: 'failed', failure: { message: managementReason(result) }, unknown: application !== 'failed' };
-    }
-
-    /** 官方更新的 requestId：宿主按它把 update-state 进度与安装日志归到本次调用。 */
-    function updateRequestId() {
-      if (typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
-      // Web 版也可通过非本机 HTTP 打开；randomUUID 仅限安全上下文，getRandomValues 不受此限。
-      const bytes = window.crypto.getRandomValues(new Uint8Array(16));
-      bytes[6] = (bytes[6] & 15) | 64;
-      bytes[8] = (bytes[8] & 63) | 128;
-      const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-      return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-    }
-
-    /**
-     * 官方插件管理器的 Remote 命名空间。cordis 不允许读未声明的服务：connectPluginManager 接上之前，
-     * 这里取值会抛错（命名空间存在也一样），当作没有。
-     */
-    function pluginManagerOf(remote) {
-      try {
-        return remote?.pluginManager;
-      } catch {
-        return undefined;
-      }
-    }
-
-    /**
-     * 把官方插件管理器接到更新器上。不写进顶层 inject：旧宿主没有这个命名空间也要能加载卡片。
-     * 动态 inject 等命名空间就绪后给出声明过依赖的 remote，只有它读得到 pluginManager。
-     */
-    function connectPluginManager(ctx, updater) {
-      ctx.inject(['remote.pluginManager'], (scoped) => {
-        updater.connect(scoped.remote);
-        scoped.effect(() => () => updater.connect(undefined));
-      });
-    }
-
-    /**
-     * 「插件更新」的共享状态与动作，随插件生命周期存在：两处卡片共用一份，卡片挂卸只增减订阅，
-     * 不会打断进行中的更新，也不会重复提交。
-     *
-     * 更新资格、目标版本、注册表、安装与失败恢复都由宿主确定。页面重载后重新读取实际安装状态。
-     */
-    function createPluginUpdater(initialRemote) {
-      // connectPluginManager 换成声明过 pluginManager 的 remote；事件订阅两者都能用。
-      let remote = initialRemote;
-      let snapshot = {
-        version: { phase: 'loading' },
-        manager: { phase: 'loading' },
-        busy: false,
-      };
-      const listeners = new Set();
-      let checking;
-      let updating;
-      /** 最近一次官方版本列表 `{ installed, at, value }`：同一已装版本在 VERSION_LIST_TTL_MS 内复用。 */
-      let versionList;
-      let disposed = false;
-
-      const patch = (value) => {
-        snapshot = { ...snapshot, ...value };
-        for (const listener of listeners) listener();
-      };
-
-      const loadVersion = async (force) => {
-        try {
-          const value = await request(force ? `${VERSION_PATH}?force=1` : VERSION_PATH, 'GET');
-          patch({ version: { ...value, phase: value.ok ? 'ready' : 'error' } });
-        } catch (error) {
-          patch({ version: { ...snapshot.version, phase: 'error', reason: errorText(error) } });
-        }
-      };
-
-      /** 读宿主的插件列表：安装来源、官方更新资格与实际安装版本。 */
-      const readManager = async () => {
-        const manager = pluginManagerOf(remote);
-        const official = typeof manager?.listVersions === 'function' && typeof manager?.updateBundle === 'function';
-        let bundle;
-        try {
-          if (typeof manager?.listBundles === 'function') {
-            const bundles = unwrap(await manager.listBundles());
-            if (!Array.isArray(bundles)) throw new Error('Invalid bundle list');
-            bundle = bundles.find((item) => item.name === PACKAGE_NAME);
-          }
-        } catch (error) {
-          // 官方更新的资格由插件列表决定；旧宿主只用列表解释安装来源。
-          if (official) throw error;
-        }
-        const state = {
-          // source 是 pnpm add 认的规格，本地目录安装以 file: / link: 开头
-          local: /^(?:file:|link:)/.test(bundle?.source ?? ''),
-          // DSH 自带的官方 bundle 或安装包里的副本，跟着 DSH 版本走
-          managed: bundle?.official === true || bundle?.availability === 'installation',
-          installedVersion: bundle?.version,
-        };
-        if (!official) return { ...state, phase: 'unsupported' };
-        if (!bundle || bundle.updatable !== true) return { ...state, phase: 'blocked' };
-        return { ...state, phase: 'ready' };
-      };
-
-      /** 官方版本列表 → 可更新的目标版本。 */
-      const listCandidate = async (state, force) => {
-        const fresh = versionList?.installed === state.installedVersion && Date.now() - versionList.at < VERSION_LIST_TTL_MS;
-        if (fresh && !force) return versionList.value;
-        // npm 已是最新时不列版本，省下宿主上那串 pnpm view；npm 落后于宿主注册表的少见情况，点「检查更新」即可
-        if (!force && snapshot.version.phase === 'ready' && !snapshot.version.updateAvailable) return { candidate: undefined };
-        const list = unwrap(await pluginManagerOf(remote).listVersions(PACKAGE_NAME, {}));
-        if (list?.status === 'refused') {
-          if (list.problem === 'not-updatable') return { phase: 'blocked', reason: list.reason };
-          throw new Error(list.reason ?? list.problem);
-        }
-        if (list?.status !== 'listed' || !Array.isArray(list.versions)) throw new Error('Invalid version list');
-        // 宿主只列比已装版本新的、按版本倒序；不自动选预发布、弃用或不兼容版本，npm latest 不代表能装
-        const candidate = list.versions.find((item) => item.bundle === true && item.prerelease === false
-          && !item.deprecated && !item.incompatible && pinnedInstallSpec(item.version));
-        const value = { installedVersion: list.installed, candidate: candidate?.version, registry: list.registry };
-        versionList = { installed: state.installedVersion, at: Date.now(), value };
-        return value;
-      };
-
-      /**
-       * 检查版本与官方更新资格。quiet 给宿主的插件变更广播用：不把区块切成"正在检查"，只静默重读，
-       * 避免在插件页上开关别的插件时这块跟着闪。
-       */
-      const run = (force, quiet) => {
-        if (disposed) return Promise.resolve();
-        if (updating) return updating;
-        if (checking) return checking;
-        if (!quiet) {
-          // 保留上一次的版本号与安装来源：重新检查时那几行不闪
-          patch({
-            version: { ...snapshot.version, phase: 'loading' },
-            manager: { ...snapshot.manager, phase: 'loading' },
-          });
-        }
-        const failure = (error) => ({ phase: 'error', reason: errorText(error) });
-        checking = Promise.all([loadVersion(force), readManager().catch(failure)])
-          .then(async ([, state]) => {
-            let manager = state;
-            if (manager.phase === 'ready') {
-              try {
-                manager = { ...manager, ...(await listCandidate(manager, force)) };
-              } catch (error) {
-                manager = { ...manager, ...failure(error) };
-              }
-            }
-            // 外部更新 / 重装之后，旧任务的成功版本不能覆盖刚读到的安装事实；读不到安装版本时不下结论
-            const { operation } = snapshot;
-            const stale = operation?.installedVersion && manager.installedVersion && manager.installedVersion !== operation.installedVersion;
-            patch({ manager, operation: stale ? undefined : operation });
-          })
-          .finally(() => {
-            checking = undefined;
-          });
-        return checking;
-      };
-
-      /**
-       * 宿主卸载前会先把本插件移出启用列表，拒绝时不撤回；不补回的话下次启动 DSH 本插件就不加载了。
-       * 只在确实被移出时才动；返回补回失败的原因，成功或无需补回时返回 undefined。
-       */
-      const reselect = async (manager) => {
-        try {
-          const bundles = unwrap(await manager.listBundles());
-          const bundle = Array.isArray(bundles) ? bundles.find((item) => item.name === PACKAGE_NAME) : undefined;
-          if (!bundle || bundle.enabled !== false) return undefined;
-          if (typeof manager.setBundleEnabled !== 'function') return 'setBundleEnabled unavailable';
-          const result = unwrap(await manager.setBundleEnabled(PACKAGE_NAME, true));
-          return APPLIED_STATES.has(result?.application) ? undefined : managementReason(result);
-        } catch (error) {
-          return errorText(error);
-        }
-      };
-
-      const startOfficial = (target, registry) => {
-        const requestId = updateRequestId();
-        // 更新途中本插件可能被宿主卸载，动态 inject 随之撤下，重新读接口会抛错；引用先留住，补回启用状态要靠它。
-        const manager = pluginManagerOf(remote);
-        patch({
-          busy: true,
-          operation: { state: 'running', step: 'checking', requestId },
-        });
-        // 锁、卸载、安装与失败恢复都交给宿主。只显示本次 requestId 的阶段，不伪造百分比。
-        updating = Promise.resolve().then(async () => {
-          let off;
-          try {
-            off = remote.$on('plugin-manager/update-state', (progress) => {
-              if (progress.requestId === requestId && UPDATE_STEPS[progress.step]) {
-                patch({ operation: { ...snapshot.operation, step: progress.step } });
-              }
-            });
-            const answer = await manager.updateBundle(PACKAGE_NAME, target, { registry, requestId });
-            const operation = officialOutcome(unwrap(answer), target);
-            if (operation.inUse) {
-              const reason = await reselect(manager);
-              if (reason) operation.reselectFailure = reason;
-            }
-            const installedVersion = operation.installedVersion ?? snapshot.manager.installedVersion;
-            patch({ operation, manager: { ...snapshot.manager, installedVersion } });
-          } catch (error) {
-            // 连接断开不等于宿主取消了安装；不冒充成功，也不自动重试写操作
-            patch({ operation: { state: 'failed', failure: { message: errorText(error) }, unknown: true } });
-          } finally {
-            if (typeof off === 'function') off();
-            // 成功后已装版本变了，失败后宿主给的版本事实也可能变了：下次检查重新列版本
-            versionList = undefined;
-            patch({ busy: false, manager: { ...snapshot.manager, candidate: undefined } });
-            updating = undefined;
-          }
-        });
-        return updating;
-      };
-
-      return {
-        getSnapshot: () => snapshot,
-        subscribe: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-        check: (force = false) => run(force, false),
-        refresh: () => run(false, true),
-        /** 换用声明过 pluginManager 的 remote；撤下时只换回来，下次检查自然读到。 */
-        connect: (scoped) => {
-          remote = scoped ?? initialRemote;
-          // 还没检查过时不用动，第一次检查自然读到新接口；检查进行中时 run 会直接返回，要等它结束再重读。
-          if (scoped && (checking || snapshot.manager.phase !== 'loading')) {
-            Promise.resolve(checking).catch(() => {}).then(() => run(false, true));
-          }
-        },
-        startUpdate: () => {
-          if (disposed) return Promise.resolve();
-          if (updating) return updating;
-          const { manager } = snapshot;
-          if (!checking && manager.phase === 'ready' && manager.candidate) {
-            return startOfficial(manager.candidate, manager.registry);
-          }
-          return Promise.resolve();
-        },
-        dispose: () => {
-          disposed = true;
-          listeners.clear();
-        },
-      };
-    }
-
-    /** `x.y.z` 数字段比较（与 lib/update.js 同口径的简化版，用来核对实际安装版本与目标/最新版本）。 */
-    function versionBelow(installed, target) {
-      const parse = (value) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(value ?? ''))?.slice(1, 4).map(Number);
-      const left = parse(installed);
-      const right = parse(target);
-      if (!left || !right) return String(installed ?? '') !== String(target ?? '');
-      for (let index = 0; index < 3; index += 1) {
-        if (left[index] !== right[index]) return left[index] < right[index];
-      }
-      return /-/.test(String(installed).split('+')[0]) && !/-/.test(String(target).split('+')[0]);
-    }
-
-    /** npm 的安装规格用不带 v 的明确版本；拒绝标签、范围和其它安装来源。 */
-    function pinnedInstallSpec(version) {
-      if (typeof version !== 'string') return undefined;
-      const match = /^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/.exec(version.trim());
-      return match ? `${PACKAGE_NAME}@${match[1]}` : undefined;
-    }
-
-    /** 有新版本却没有一键更新时，说明原因的文案 key。 */
-    function updateBlockerKey(manager) {
-      if (manager.local) return 'updateLinked';
-      if (manager.managed) return 'updateManaged';
-      if (manager.phase === 'blocked') return 'updateNotUpdatable';
-      if (manager.phase === 'ready') return 'updateNoCompatible';
-      if (manager.phase === 'unsupported') return 'updateUnsupported';
-      return undefined;
-    }
-
-    /**
-     * 「插件更新」区块只为宿主确认兼容的正式版提供一键更新。
-     */
-    function renderUpdateSection(update, actions, t) {
-      const { version, manager, operation } = update;
-      const running = update.busy === true;
-      const ready = version.phase === 'ready';
-      // 当前运行版本要等重启 / 刷新才换，所以按实际安装版本判断是否已装上最新版；
-      // 镜像落后或再查到更高版本时，仍需提供更新入口。
-      const installed = operation?.state === 'succeeded' ? operation.installedVersion : manager.installedVersion;
-      const latestInstalled = ready && Boolean(installed) && !versionBelow(installed, version.latestVersion);
-      const outdated = ready && version.updateAvailable && !latestInstalled;
-
-      // 更新目标以宿主返回的兼容版本为准，npm 镜像滞后时也能更新。
-      const candidate = manager.phase === 'ready' ? manager.candidate : undefined;
-      const target = candidate && (!installed || versionBelow(installed, candidate)) ? candidate : undefined;
-
-      const head = [h('span', { key: 'title', className: 'dsm-tv-section-title' }, t('updateTitle'))];
-      if (ready) {
-        const pending = latestInstalled && operation?.state === 'succeeded' ? operation.outcome : undefined;
-        const tone = pending?.restartRequired
-          ? { kind: 'warn', text: t('updatePendingRestart') }
-          : target || outdated
-            ? { kind: 'warn', text: t('updateAvailable') }
-            : { kind: 'ok', text: t('updateUpToDate') };
-        head.push(badge('badge', tone.kind, tone.text));
-      }
-      const checkBusy = version.phase === 'loading' || manager.phase === 'loading';
-      head.push(button('check', 'outline', t('updateCheck'), actions.checkUpdate, checkBusy || running));
-      if (target) {
-        head.push(
-          button('update', 'primary', running ? t('updateRunning') : t('updateNow', { version: target }), actions.startUpdate, running),
-        );
-      }
-
-      const section = [h('div', { key: 'head', className: 'dsm-tv-section-head' }, head)];
-      if (version.phase === 'loading') {
-        section.push(h('p', { key: 'checking', className: 'dsm-tv-line' }, t('updateChecking')));
-      } else if (version.phase === 'error') {
-        section.push(notice('checkError', { kind: 'error', text: t('updateCheckFailed', { reason: version.reason }) }));
-      }
-      if (version.currentVersion) {
-        section.push(
-          h(
-            'p',
-            { key: 'versions', className: 'dsm-tv-line' },
-            t('updateCurrent'),
-            h('span', { className: 'dsm-tv-code' }, `v${version.currentVersion}`),
-            ready ? '  ·  ' : null,
-            ready ? t('updateLatestVersion') : null,
-            ready ? h('span', { className: 'dsm-tv-code' }, `v${version.latestVersion}`) : null,
-          ),
-        );
-      }
-      if (manager.phase === 'error') {
-        section.push(notice('managerError', { kind: 'error', text: t('updateManagerFailed', { reason: manager.reason }) }));
-      }
-      // 只在确实有新版本时说明为什么没有一键更新；已是最新时不打扰
-      const blocker = outdated && !target && !operation ? updateBlockerKey(manager) : undefined;
-      if (blocker) section.push(h('p', { key: 'unavailable', className: 'dsm-tv-hint' }, t(blocker)));
-
-      if (operation?.state === 'running') {
-        section.push(h('p', { key: 'progress', className: 'dsm-tv-line' }, t(UPDATE_STEPS[operation.step] ?? 'updateRunning')));
-      } else if (operation?.state === 'succeeded') {
-        const parts = [t('updateSucceeded', { version: operation.installedVersion })];
-        if (operation.outcome?.restartRequired) parts.push(t('updateRestartHint'));
-        section.push(notice('done', { kind: 'ok', text: parts.join(' ') }));
-      } else if (operation?.state === 'failed' && operation.inUse) {
-        section.push(notice('inUse', { kind: 'error', text: t('updateInUse') }));
-        if (operation.reselectFailure) {
-          section.push(notice('reselectFailed', { kind: 'error', text: t('updateReselectFailed', { reason: operation.reselectFailure }) }));
-        }
-      } else if (operation?.state === 'failed') {
-        section.push(notice('failed', { kind: 'error', text: t('updateFailed', { reason: operation.failure?.message ?? '' }) }));
-        if (operation.restoreFailure) {
-          section.push(notice('restoreFailed', { kind: 'error', text: t('updateRestoreFailed', { reason: operation.restoreFailure }) }));
-        }
-        if (operation.unknown) section.push(notice('unknown', { kind: 'error', text: t('updateUnknown') }));
-      } else if (operation?.state === 'cancelled') {
-        section.push(notice('cancelled', { kind: 'error', text: t('updateCancelled') }));
-      } else if (operation?.state === 'rolled-back') {
-        const parts = [];
-        if (operation.failure?.message) parts.push(t('updateFailed', { reason: operation.failure.message }));
-        parts.push(t('updateRolledBack', { version: operation.installedVersion }));
-        if (operation.outcome?.restartRequired) parts.push(t('updateRestartHint'));
-        section.push(notice('rolledBack', { kind: 'error', text: parts.join(' ') }));
-      }
-
-      const spec = outdated ? pinnedInstallSpec(version.latestVersion) : undefined;
-      // 缺少接口、查询失败或运行中卸载受阻时，可在 DSH 插件页手动重装。
-      const unsupported = manager.phase === 'unsupported';
-      if (spec && !running && !manager.local && !manager.managed && (unsupported || manager.phase === 'error' || operation?.inUse)) {
-        section.push(
-          h(
-            'details',
-            { key: 'pinnedInstall', open: unsupported || operation?.inUse === true },
-            h('summary', { className: 'dsm-tv-line' }, t('updatePinnedInstall')),
-            h('p', { className: 'dsm-tv-hint' }, t('updatePinnedHint')),
-            h('input', {
-              className: 'dsm-tv-input dsm-tv-install-spec',
-              type: 'text',
-              readOnly: true,
-              value: spec,
-              'aria-label': t('updatePinnedInstall'),
-              onFocus: (event) => event.currentTarget.select(),
-            }),
-            h('div', { className: 'dsm-tv-toolbar' }, button('copySpec', 'outline', t('updateCopySpec'), actions.copyInstallSpec, false)),
-          ),
-        );
-      }
-      section.push(notice('updateNotice', update.notice));
-      return section;
     }
 
     /** 自带的密钥输入框：只在宿主没有 SettingsSecretField 时使用，props 与它一致。 */
@@ -1833,7 +1311,9 @@ window.__ModuleLoader__.load({
       const purgeSection = renderPurgeSection(model, actions, t, { endpoint, apiEndpoint });
 
       // ---- 头部状态与页签提醒 ----
-      const activeTab = TABS.some(([id]) => id === model.tab) ? model.tab : 'keys';
+      // 「插件」页只放卸载前清除插件数据；没有可清内容（也无结果提示）时不显示空页签。
+      const visibleTabs = purgeSection ? TABS : TABS.filter(([id]) => id !== 'plugin');
+      const activeTab = visibleTabs.some(([id]) => id === model.tab) ? model.tab : 'keys';
       const configuredSlots = (Array.isArray(model.keys.slots) ? model.keys.slots : []).filter((slot) => slot.configured);
       const configuredKeys = configuredSlots.length;
       let keyTone = model.keys.phase === 'error' ? 'error' : model.keys.phase !== 'ready' ? undefined : configuredKeys > 0 ? 'ok' : 'warn';
@@ -1846,9 +1326,6 @@ window.__ModuleLoader__.load({
           else if (usageItems.every((item) => (item.ok ? item.exhausted === true : isAuthFail(item)))) keyTone = 'warn';
         }
       }
-      const version = model.update?.version;
-      // 刚更新成功时运行版本要等重启才换，此时不再提醒「有新版本」
-      const updateReady = version?.phase === 'ready' && version.updateAvailable && model.update.operation?.state !== 'succeeded';
       const chip = (key, target, chipTone, title, value) =>
         h(
           'button',
@@ -1861,23 +1338,15 @@ window.__ModuleLoader__.load({
         keyTone ? chip('keys', 'keys', keyTone, t('tabKeys'), keyTone === 'ok' ? t('keyCount', { count: configuredKeys }) : keyTone === 'warn' ? t('keyUnset') : undefined) : null,
         wiring ? chip('web', 'web', wiring.tone, t('tabWeb'), t(wiring.label)) : null,
         label ? chip('server', 'server', tone, t('tabServer'), t(label)) : null,
-        version?.currentVersion
-          ? h(
-              'button',
-              { key: 'version', type: 'button', className: 'dsm-tv-chip', onClick: () => actions.selectTab('plugin') },
-              `v${version.currentVersion}`,
-              updateReady ? h('span', { className: 'dsm-tv-new' }, ` · ${t('updateAvailable')}`) : null,
-            )
-          : null,
       ].filter(Boolean);
 
       // 只有要用户处理的状态才在页签上标点；一切正常时页签保持干净
-      const attention = (value) => (value === 'warn' || value === 'error' || value === 'accent' ? value : undefined);
-      const marks = { keys: attention(keyTone), web: attention(wiring?.tone), server: attention(tone), plugin: updateReady ? 'accent' : undefined };
+      const attention = (value) => (value === 'warn' || value === 'error' ? value : undefined);
+      const marks = { keys: attention(keyTone), web: attention(wiring?.tone), server: attention(tone) };
       const tabBar = h(
         'div',
         { key: 'tabs', className: 'dsm-tv-tabs', role: 'tablist', 'aria-label': t('title') },
-        TABS.map(([id, labelKey]) =>
+        visibleTabs.map(([id, labelKey]) =>
           h(
             'button',
             {
@@ -1922,11 +1391,7 @@ window.__ModuleLoader__.load({
         ),
         panel('web', h('div', { key: 'web', className: 'dsm-tv-section' }, webSection)),
         panel('server', h('div', { key: 'server', className: 'dsm-tv-section' }, serverSection)),
-        panel(
-          'plugin',
-          model.update ? h('div', { key: 'update', className: 'dsm-tv-section' }, renderUpdateSection(model.update, actions, t)) : null,
-          purgeSection ? h('div', { key: 'purge', className: 'dsm-tv-section' }, purgeSection) : null,
-        ),
+        purgeSection ? panel('plugin', h('div', { key: 'purge', className: 'dsm-tv-section' }, purgeSection)) : null,
       );
     }
 
@@ -1950,46 +1415,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 「插件更新」区块接到共享的更新器上（见 createPluginUpdater）：状态与进行中的任务都在 api.updater 里，
-     * 卡片挂卸只增减订阅。这里只多管一条复制规格的提示。
-     */
-    function useUpdater(t, api) {
-      const updater = api.updater;
-      const [update, setUpdate] = useState(() => updater.getSnapshot());
-      const [notice, setNotice] = useState(undefined);
-      useEffect(() => {
-        const off = updater.subscribe(() => setUpdate(updater.getSnapshot()));
-        setUpdate(updater.getSnapshot());
-        // 版本路由与官方版本列表都有缓存，挂载时不强制重查
-        updater.check();
-        return off;
-      }, [updater]);
-      return {
-        model: { ...update, notice },
-        actions: {
-          checkUpdate: () => {
-            setNotice(undefined);
-            return updater.check(true);
-          },
-          startUpdate: () => {
-            setNotice(undefined);
-            return updater.startUpdate();
-          },
-          copyInstallSpec: async () => {
-            const spec = pinnedInstallSpec(update.version.latestVersion);
-            if (!spec) return;
-            try {
-              await window.navigator.clipboard.writeText(spec);
-              setNotice({ kind: 'ok', text: t('updateSpecCopied', { spec }) });
-            } catch {
-              setNotice({ kind: 'error', text: t('updateSpecCopyFailed') });
-            }
-          },
-        },
-      };
-    }
-
-    /**
      * 有状态的外壳：取数、订阅、动作；渲染交给 renderCard。
      *
      * @param {{ t: Function, view?: string, api: object }} props
@@ -2007,15 +1432,12 @@ window.__ModuleLoader__.load({
       const [webBusy, setWebBusy] = useState(false);
       const [webNotice, setWebNotice] = useState(undefined);
       const [test, setTest] = useState({ busy: false, result: undefined });
-      const updater = useUpdater(t, api);
-      // 「清除插件数据」的状态排在既有 hooks 之后，不打乱它们的调用顺序
       const [confirmPurge, setConfirmPurge] = useState(false);
       const [purgeBusy, setPurgeBusy] = useState(false);
       const [purgeNotice, setPurgeNotice] = useState(undefined);
-      // `web` 命名空间（提供方选择）同理排在最后；旧版 DSH 没有它，selectionForm 可能是 undefined
+      // 旧版 DSH 没有 `web` 命名空间，selectionForm 可能是 undefined
       const [selectionSnapshot, setSelectionSnapshot] = useState(() => api.selectionForm?.getSnapshot?.());
       const [tab, setTab] = useState('keys');
-      // 额度状态同样排在既有 hooks 之后，不打乱 useUpdater 之前的调用顺序
       const [usage, setUsage] = useState({ phase: 'idle', byRef: {} });
       const [usageToken] = useState(() => ({ id: 0 }));
 
@@ -2275,11 +1697,9 @@ window.__ModuleLoader__.load({
           confirmPurge,
           purgeBusy,
           purgeNotice,
-          update: updater.model,
           tab,
         },
         {
-          ...updater.actions,
           selectTab: setTab,
           editDraft: (text) => {
             setDraft(text);
@@ -2323,24 +1743,8 @@ window.__ModuleLoader__.load({
         `${name}: credential invalidations`,
       );
 
-      // 更新器随插件挂卸，两处卡片共用一份更新状态。
-      const updater = createPluginUpdater(ctx.remote);
-      ctx.effect(() => () => updater.dispose(), `${name}: plugin updater`);
-      connectPluginManager(ctx, updater);
-      // 插件管理器每完成一次操作就广播 changed（含官方插件页的「更新」），据此静默重读安装状态。
-      // 只是锦上添花：宿主没有这个事件时不该连累整张卡片注册失败。
-      ctx.effect(() => {
-        try {
-          return ctx.remote.$on('plugin-manager/changed', () => updater.refresh());
-        } catch (error) {
-          console.warn(`[${name}] 订阅插件变更失败：`, error);
-          return () => {};
-        }
-      }, `${name}: plugin changes`);
-
       /** 卡片拿到的全部能力；凭据值只往宿主写，没有任何读值的路径。 */
       const api = {
-        updater,
         describe: (refs) => ctx.remote.credentials.describe(refs),
         setKey: (ref, value) => ctx.remote.credentials.set(ref, value),
         unsetKey: (ref) => ctx.remote.credentials.unset(ref),
@@ -2395,9 +1799,6 @@ window.__ModuleLoader__.load({
     exports.selectionModel = selectionModel;
     exports.selectionWireOps = selectionWireOps;
     exports.webMode = webMode;
-    exports.pinnedInstallSpec = pinnedInstallSpec;
-    exports.createPluginUpdater = createPluginUpdater;
-    exports.connectPluginManager = connectPluginManager;
     return module.exports;
   },
 });

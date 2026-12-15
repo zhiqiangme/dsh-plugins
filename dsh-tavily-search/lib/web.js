@@ -1,9 +1,8 @@
 /**
- * 插件页卡片的宿主半侧：五条面板路由（经宿主浏览器会话鉴权）。
+ * 插件页卡片的宿主半侧：四条面板路由（经宿主浏览器会话鉴权）。
  *
  *   GET  /plugins/dsh-tavily-search/status   搜索接口状态（在不在监听、端点、凭据引用名）
  *   POST /plugins/dsh-tavily-search/test     测试原生提供方或旧版兼容接口
- *   GET  /plugins/dsh-tavily-search/version  当前运行版本 vs npm latest（?force=1 绕过缓存，见 lib/update.js）
  *   GET  /plugins/dsh-tavily-search/keys     各 key 槽位：是否配置、能否修改、末 4 位（多 key 列表用）
  *   GET  /plugins/dsh-tavily-search/usage    各已配置 key 的 Tavily 剩余额度（?force=1 绕过缓存，?ref= 按槽位筛选，见 lib/usage.js）
  *
@@ -16,15 +15,12 @@
  */
 
 /** 插件名：与 package.json / cordis.patch.yml 里的 name 保持一致。 */
-import { createVersionChecker } from './update.js';
-
 const PLUGIN_ID = 'dsh-tavily-search';
 
 /** 面板路由前缀：DSH 给每个插件留的命名空间，浏览器半侧用同一份常量。 */
 export const PANEL_BASE = `/plugins/${PLUGIN_ID}`;
 export const STATUS_PATH = `${PANEL_BASE}/status`;
 export const TEST_PATH = `${PANEL_BASE}/test`;
-export const VERSION_PATH = `${PANEL_BASE}/version`;
 export const KEYS_PATH = `${PANEL_BASE}/keys`;
 export const USAGE_PATH = `${PANEL_BASE}/usage`;
 
@@ -284,14 +280,13 @@ function refsFrom(req) {
  * 注册面板路由；宿主没有 webServer 时只记一条 warn。
  *
  * @param {object} ctx
- * @param {{ logger: object, resolved: object, runtime?: object, inspectKeys?: () => Promise<object[]>, checkUsage?: (options: { force: boolean, refs?: string[] }) => Promise<object>, getNativeProvider?: () => object, checkVersion?: (options: { force: boolean }) => Promise<object> }} options
+ * @param {{ logger: object, resolved: object, runtime?: object, inspectKeys?: () => Promise<object[]>, checkUsage?: (options: { force: boolean, refs?: string[] }) => Promise<object>, getNativeProvider?: () => object }} options
  *   inspectKeys 见 lib/runtime.js 的 createKeyInspector；缺省时 keys 路由回空列表。
  *   checkUsage 见 lib/usage.js 的 createUsageChecker；缺省时 usage 路由回空列表。
- *   checkVersion 只给测试注入，缺省用 lib/update.js 的带缓存检查器
  */
 export function registerPanelRoutes(
   ctx,
-  { logger, resolved, runtime, inspectKeys, checkUsage, getNativeProvider, checkVersion = createVersionChecker() },
+  { logger, resolved, runtime, inspectKeys, checkUsage, getNativeProvider },
 ) {
   const mount = (scoped) => {
     const webServer = resolveWebServer(scoped ?? ctx) ?? resolveWebServer(ctx);
@@ -359,19 +354,6 @@ export function registerPanelRoutes(
         }),
       });
 
-      const disposeVersion = webServer.register({
-        kind: 'exact',
-        path: VERSION_PATH,
-        handler: guard(async (req, res) => {
-          if (req.method !== 'GET') {
-            json(res, 405, { ok: false, reason: 'method not allowed' });
-            return;
-          }
-          // 检查失败（注册表都连不上）也是 200：同测试搜索，失败原因是给用户看的结果
-          json(res, 200, await checkVersion({ force: forceFrom(req) }));
-        }),
-      });
-
       const disposeKeys = webServer.register({
         kind: 'exact',
         path: KEYS_PATH,
@@ -400,7 +382,7 @@ export function registerPanelRoutes(
       });
 
       return () => {
-        for (const dispose of [disposeStatus, disposeTest, disposeVersion, disposeKeys, disposeUsage]) {
+        for (const dispose of [disposeStatus, disposeTest, disposeKeys, disposeUsage]) {
           try {
             dispose?.();
           } catch {

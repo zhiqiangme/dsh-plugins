@@ -16,7 +16,6 @@ import {
   STATUS_PATH,
   TEST_PATH,
   USAGE_PATH,
-  VERSION_PATH,
 } from '../lib/web.js';
 import { freePort, memoryLogger, okTavily, startMockTavily } from './helpers.mjs';
 
@@ -168,7 +167,7 @@ function fakeResponse() {
   return res;
 }
 
-test('registerPanelRoutes：注册五条路由，校验来源与方法，卸载时释放', async () => {
+test('registerPanelRoutes：注册四条路由，校验来源与方法，卸载时释放', async () => {
   const routes = new Map();
   const released = [];
   const webServer = {
@@ -180,7 +179,6 @@ test('registerPanelRoutes：注册五条路由，校验来源与方法，卸载�
   const disposers = [];
   const ctx = { webServer, effect: (factory) => disposers.push(factory()) };
   const resolved = resolvePluginConfig({});
-  const versionCalls = [];
   const usageCalls = [];
   registerPanelRoutes(ctx, {
     logger: memoryLogger(),
@@ -191,13 +189,9 @@ test('registerPanelRoutes：注册五条路由，校验来源与方法，卸载�
       usageCalls.push(options);
       return { ok: true, checkedAt: '2026-12-09T00:00:00.000Z', keys: [{ ref: 'TAVILY_API_KEY', ok: true, remaining: 880 }] };
     },
-    checkVersion: async (options) => {
-      versionCalls.push(options);
-      return { ok: true, currentVersion: '26.10.11', latestVersion: '26.10.12', updateAvailable: true };
-    },
   });
 
-  assert.deepEqual([...routes.keys()].sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH, KEYS_PATH, USAGE_PATH].sort());
+  assert.deepEqual([...routes.keys()].sort(), [STATUS_PATH, TEST_PATH, KEYS_PATH, USAGE_PATH].sort());
   assert.equal(STATUS_PATH, '/plugins/dsh-tavily-search/status');
   assert.equal(USAGE_PATH, '/plugins/dsh-tavily-search/usage');
 
@@ -223,19 +217,6 @@ test('registerPanelRoutes：注册五条路由，校验来源与方法，卸载�
   const badBody = fakeResponse();
   await routes.get(TEST_PATH).handler(fakeRequest('POST', { body: '[1]' }), badBody);
   assert.equal(badBody.status, 400);
-
-  const version = fakeResponse();
-  await routes.get(VERSION_PATH).handler(fakeRequest('GET', { url: VERSION_PATH }), version);
-  assert.equal(version.status, 200);
-  assert.equal(version.body.updateAvailable, true);
-  const forced = fakeResponse();
-  await routes.get(VERSION_PATH).handler(fakeRequest('GET', { url: `${VERSION_PATH}?force=1` }), forced);
-  // 只有 ?force=1 才绕过缓存
-  assert.deepEqual(versionCalls, [{ force: false }, { force: true }]);
-
-  const versionPost = fakeResponse();
-  await routes.get(VERSION_PATH).handler(fakeRequest('POST'), versionPost);
-  assert.equal(versionPost.status, 405);
 
   const keys = fakeResponse();
   await routes.get(KEYS_PATH).handler(fakeRequest('GET'), keys);
@@ -263,7 +244,7 @@ test('registerPanelRoutes：注册五条路由，校验来源与方法，卸载�
   assert.equal(usageForeign.status, 403);
 
   for (const dispose of disposers) dispose();
-  assert.deepEqual(released.sort(), [STATUS_PATH, TEST_PATH, VERSION_PATH, KEYS_PATH, USAGE_PATH].sort());
+  assert.deepEqual(released.sort(), [STATUS_PATH, TEST_PATH, KEYS_PATH, USAGE_PATH].sort());
 });
 
 test('registerPanelRoutes：宿主没有 webServer 时只记 warn，不抛', () => {
@@ -306,13 +287,13 @@ test('registerPanelRoutes：路由绑定注入回来的 scoped，webServer 重�
   registerPanelRoutes(ctx, { logger: memoryLogger(), resolved: resolvePluginConfig({}), runtime: undefined });
   const first = scopeOf();
   mount(first);
-  assert.equal(routes.size, 5);
+  assert.equal(routes.size, 4);
 
   first.dispose();
   assert.equal(routes.size, 0);
 
   const second = scopeOf();
   assert.doesNotThrow(() => mount(second));
-  assert.equal(routes.size, 5);
+  assert.equal(routes.size, 4);
   second.dispose();
 });

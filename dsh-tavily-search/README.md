@@ -31,17 +31,16 @@ DSH 网页搜索 ─ 旧版 POST /v1/messages ─────┐
 
 ## 插件页卡片
 
-在 DSH「插件 → Tavily 联网搜索」里有一张配置卡片。头部汇总 API Key、接入、接口与版本的状态，点击可跳到对应页签；内容分「API Key」「网页搜索」「搜索接口」「插件」四个页签，其中「插件」页签放插件更新与清除插件数据。各区块如下：
+在 DSH「插件 → Tavily 联网搜索」里有一张配置卡片。头部汇总 API Key、接入与接口的状态，点击可跳到对应页签；内容分「API Key」「网页搜索」「搜索接口」三个页签，有已保存的密钥或网页搜索接入时额外显示「插件」页签（用于卸载前清除插件数据）。各区块如下：
 
 | 区块 | 做什么 | 走哪条通道 |
 | --- | --- | --- |
 | **API Key** | 可添加多个 Tavily API Key（最多 10 个），逐个列出、各自单独删除（删除前二次确认）；列表只显示末 4 位用于辨认，从不回显完整值；打开卡片时自动按各 key 展示 Tavily 剩余额度（套餐、单 key 限额与按量状态），支持手动刷新 | 写入 / 删除走 DSH 凭据库（`remote.credentials`），与内置「网页搜索」页同一条路；列表走 `/plugins/dsh-tavily-search/keys`；额度走 `/plugins/dsh-tavily-search/usage`（宿主端按 key 缓存 10 分钟，避免触发 Tavily `/usage` 限流，点「刷新额度」绕过缓存） |
 | **网页搜索接入** | 接入 Tavily 或恢复默认搜索。旧宿主通过兼容接口接入 | 新宿主写入 `web.searchProvider`；旧宿主用搜索接口地址与占位凭据 |
-| **插件更新** | 显示当前运行版本与 npm 最新版本，可通过 DSH 官方插件管理器一键更新到兼容正式版 | `/plugins/dsh-tavily-search/version` 查询 npm 官方源与 npmmirror，取较高版本并缓存 10 分钟。`pluginManager.listBundles/listVersions` 确定更新资格、目标版本和注册表，`updateBundle` 执行安装 |
 | **搜索接口** | 「测试搜索」调用 Tavily。旧宿主会显示本地兼容接口状态，并通过该接口测试 | 宿主半侧路由 `/plugins/dsh-tavily-search/status`、`/test` |
 | **清除插件数据** | 卸载前可删除卡片里保存的 Tavily API Key，并撤销网页搜索接入。环境变量等只读来源需要在外部清理 | 凭据库与网页搜索设置 |
 
-旧版接入和插件更新说明：
+旧版接入说明：
 
 - **为什么要改凭据引用**：DSH 的网页搜索在它那栏 API Key（`apiKeyEnv` 指向的凭据，默认 `DEEPSEEK_API_KEY`）为空时
   直接报错、不发请求（DeepSeek 账号模型除外），而 `DEEPSEEK_API_KEY` 同时是 DeepSeek 聊天的 key——
@@ -66,22 +65,6 @@ DSH 网页搜索 ─ 旧版 POST /v1/messages ─────┐
   卡片同时显示「待修复」，点「修复接入」即可改回本地 HTTP。
 - 配了 `shimApiKey` 时，接入后在内置网页搜索页的 API Key 栏填同一个值（写进占位凭据）；卡片再次接入不会覆盖它。
 - 密钥输入框用宿主的 `SettingsSecretField`（与内置网页搜索页同款）；宿主组件拿不到时退回自带的同款输入框。
-- 一键更新使用 DSH 的官方插件管理器。卡片先用 `listBundles` 核对本插件的 `updatable`，再用 `listVersions` 选最新的兼容、
-  未弃用正式版，把精确版本和同一注册表交给 `updateBundle`。兼容性检查、锁、安装与失败时恢复旧版都由宿主处理。
-  卡片展示核对、卸载、安装、恢复阶段，并按结果提示是否需要重启。只有实际安装版本等于目标版本才显示成功。
-  恢复失败或连接中断时，卡片会提示核对实际安装状态。
-- `listVersions` 每次要在宿主上跑一串 `pnpm view`，所以 npm 显示已是最新时不去列，列过的结果按已装版本缓存 10 分钟；
-  「检查更新」两者都绕过。npm 落后于宿主注册表这种少见情况，点「检查更新」即可看到官方给出的新版本。
-- 宿主的插件管理器每完成一次操作都会广播变更（包括在官方插件页里更新本插件），卡片据此静默重读实际安装状态。
-- 宿主在卸载步骤报 `bundle-in-use`（热重载后本插件仍在运行，DSH 拒绝卸下）时，没有安装新版本，旧版照常运行，卡片说明原因并展开指定版本重装入口。
-  宿主此时已把本插件移出 `dsh.profile.bundles` 且不撤回，卡片会用 `setBundleEnabled` 补回；补回失败时提示在重启前手动启用。
-- 有新版本时，卡片会说明无法一键更新的原因，例如本地安装、托管安装、缺少官方更新接口或没有兼容版本。
-- 旧宿主缺少官方接口时，可升级 DSH 或在 DSH「插件」页按指定版本重新安装。遇到 `bundle-in-use` 时也会展开重装指引。
-  复制卡片给出的 `@zhiqiangme/dsh-tavily-search@版本号`，在本插件详情页先关闭组件，再卸载并在「添加插件」中粘贴，
-  装好后重新打开组件。保留插件数据即可沿用 API Key 与搜索配置，安装后按宿主提示重启。
-- 本地 `file:/link:` 安装请更新源码并重新运行安装脚本；宿主托管或其他不具备更新资格的安装不显示一键更新。
-- 两处卡片共享更新任务。整页刷新或插件热重载后，卡片重新读取运行版本与实际安装状态。
-  宿主启用 HMR 时，更新会先卸下本插件，卡片随之重载，结果以重载后读到的安装版本为准。
 
 ## 行为
 
@@ -115,9 +98,8 @@ dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search@26.10.18
 
 装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。更新要带 `--latest`：版本号按日期编排（`26.10.11`），
 跨年时主版本号会变。更多说明见[仓库 README](https://github.com/zhiqiangme/dsh-plugins#从-npm-安装推荐)。
-上面的 `26.10.18` 是示例；实际使用卡片查到的 npm 最新版，或运行 `npm view @zhiqiangme/dsh-tavily-search version` 查询。
-命令行 `add 包名@版本` 可更新已有依赖。图形界面可在 DSH 的插件详情页使用内置「版本」区块，
-也可在本插件的设置卡片里调用同一个官方 `updateBundle` 接口。
+上面的 `26.10.18` 是示例；实际可运行 `npm view @zhiqiangme/dsh-tavily-search version` 查询最新版本。
+命令行 `add 包名@版本` 可更新已有依赖，图形界面可直接在 DSH 的插件详情页使用内置更新功能。
 
 从源码安装：克隆[仓库](https://github.com/zhiqiangme/dsh-plugins)后双击根目录的 `install-plugins.cmd`，
 按提示选择插件和 profile（说明见[仓库 README](https://github.com/zhiqiangme/dsh-plugins#从源码安装)），完成后重启 DSH 生效。
