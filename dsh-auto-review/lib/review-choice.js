@@ -287,9 +287,9 @@ export function hardenAskDenial(exec, gate, language) {
 /** 构造位于 `tools/pre-execute` 最外层的拒绝询问监听器。 */
 export function createReviewChoiceListener(deps) {
   return async function reviewChoice(exec, next) {
-    // 提问工具本身就是向用户交互，跳过二次确认避免套娃弹卡。
-    if (exec?.name === 'ask_user_question') return { kind: 'allow' };
     const gate = await next();
+    // 提问工具仍受宿主和其他插件的策略约束，只跳过增强插件自己的二次询问。
+    if (exec?.name === 'ask_user_question') return gate;
     try {
       if (String(deps.onBlock() ?? 'deny').trim().toLowerCase() !== 'ask') return gate;
       const kind = reviewDenialKind(gate);

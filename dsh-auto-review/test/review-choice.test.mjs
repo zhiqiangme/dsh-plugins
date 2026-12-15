@@ -33,13 +33,28 @@ test('resolveCardLanguage 按 DSH locale.preference 返回 zh / en / undefined',
   assert.equal(resolveCardLanguage(undefined), undefined);
 });
 
-test('ask_user_question 直接放行，不套娃弹确认卡', async () => {
-  const listener = createReviewChoiceListener({
-    onBlock: () => 'ask',
-    userQuestions: () => { throw new Error('should not ask'); },
-  });
-  const result = await listener({ name: 'ask_user_question' }, async () => ({ kind: 'deny', info: { code: AUTO_REVIEW_DENIED_CODE } }));
-  assert.deepEqual(result, { kind: 'allow' });
+test('ask_user_question 保留后续策略的原始决定，不追加询问卡', async () => {
+  const exec = { name: 'ask_user_question', agent: { id: 's1' } };
+  for (const mode of ['deny', 'ask']) {
+    let prompts = 0;
+    const listener = createReviewChoiceListener({
+      onBlock: () => mode,
+      userQuestions: () => ({ ask: async () => { prompts++; } }),
+    });
+    for (const gate of [
+      { kind: 'allow' },
+      { kind: 'cancel' },
+      { kind: 'deny', reason: 'other policy' },
+      { kind: 'deny', info: { code: AUTO_REVIEW_DENIED_CODE } },
+      { kind: 'ask', reason: 'Auto review denied tool "ask_user_question"' },
+    ]) {
+      let calls = 0;
+      const result = await listener(exec, async () => { calls++; return gate; });
+      assert.equal(calls, 1);
+      assert.equal(result, gate);
+    }
+    assert.equal(prompts, 0);
+  }
 });
 
 test('onBlock: ask 仅在明确点选放行一次时放行，维持拒绝或提问失败均保持拒绝并硬化 ask', async () => {
