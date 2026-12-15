@@ -3,17 +3,14 @@
  *
  *   GET  /plugins/dsh-auto-review/status   内置自动审查就绪状态、当前配置、默认主模型与最近一次审查记录
  *   POST /plugins/dsh-auto-review/test     干跑测试指定（或默认）审查模型的连通性与 JSON 协议合规性
- *   GET  /plugins/dsh-auto-review/version  当前运行版本 vs npm latest（?force=1 绕过缓存）
  */
 
 import { runTestReview } from './review-route.js';
-import { createVersionChecker } from './update.js';
 
 export const PLUGIN_ID = 'dsh-auto-review';
 export const PANEL_BASE = `/plugins/${PLUGIN_ID}`;
 export const STATUS_PATH = `${PANEL_BASE}/status`;
 export const TEST_PATH = `${PANEL_BASE}/test`;
-export const VERSION_PATH = `${PANEL_BASE}/version`;
 
 const MAX_BODY_BYTES = 8 * 1024;
 
@@ -95,15 +92,6 @@ function resolveService(ctx, name, method) {
   return undefined;
 }
 
-function forceFrom(req) {
-  try {
-    const value = new URL(req.url ?? '', 'http://localhost').searchParams.get('force');
-    return value === '1' || value === 'true';
-  } catch {
-    return false;
-  }
-}
-
 function readDefaultModel(ctx) {
   const service = resolveService(ctx, 'agentDefaultModel', 'currentSelection');
   if (!service) return undefined;
@@ -134,7 +122,6 @@ export function registerPanelRoutes(
     getLastReview,
     getLlm,
     runTest = runTestReview,
-    checkVersion = createVersionChecker(),
   },
 ) {
   const mount = (scoped) => {
@@ -237,20 +224,8 @@ export function registerPanelRoutes(
         }),
       });
 
-      const disposeVersion = webServer.register({
-        kind: 'exact',
-        path: VERSION_PATH,
-        handler: guard(async (req, res) => {
-          if (req.method !== 'GET') {
-            json(res, 405, { ok: false, reason: 'method not allowed' });
-            return;
-          }
-          json(res, 200, await checkVersion({ force: forceFrom(req) }));
-        }),
-      });
-
       return () => {
-        for (const dispose of [disposeStatus, disposeTest, disposeVersion]) {
+        for (const dispose of [disposeStatus, disposeTest]) {
           try {
             dispose?.();
           } catch {

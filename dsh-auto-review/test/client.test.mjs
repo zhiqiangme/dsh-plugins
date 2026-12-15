@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Context, Service } from '@deepseek-ai/cordis';
 import { readSettings } from '../lib/config.js';
@@ -14,7 +13,6 @@ function loadClientBundle() {
         registration = value;
       },
     },
-    crypto: webcrypto,
     navigator: {},
     addEventListener() {},
     removeEventListener() {},
@@ -125,13 +123,17 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
       ['plugins.row.config', '@zhiqiangme/dsh-auto-review#dsh-auto-review'],
     ],
   );
-  // 校验字典所有值必须是字符串（DSH locale.bind 不支持函数值）
+  // 校验字典所有值必须是字符串（DSH locale.bind 不支持函数值），且中英文 key 一致
   assert.equal(registeredLocales.length, 1);
   for (const [lang, dict] of Object.entries(registeredLocales[0].dicts)) {
     for (const [key, value] of Object.entries(dict)) {
       assert.equal(typeof value, 'string', `${lang}.${key} 必须是字符串`);
     }
   }
+  assert.deepEqual(
+    Object.keys(registeredLocales[0].dicts.zh).sort(),
+    Object.keys(registeredLocales[0].dicts.en).sort(),
+  );
 
   // routeKey 往返，支持包含 /、@、: 等特殊字符的 provider/model ID
   const key = exports.routeKeyOf('openrouter/proxy', 'anthropic/claude-haiku@latest');
@@ -144,8 +146,9 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
   // 半配置自动归零为跟随主模型
   assert.equal(exports.normalizeDraft({ provider: 'only-provider', model: '' }).provider, '');
   assert.equal(exports.normalizeDraft({ provider: 'p', model: 'm', reasoningEffort: 'low' }).reasoningEffort, 'low');
-  assert.equal(exports.pinnedInstallSpec('26.12.11'), '@zhiqiangme/dsh-auto-review@26.12.11');
-  assert.equal(exports.pinnedInstallSpec('latest'), undefined);
+  assert.equal('createPluginUpdater' in exports, false);
+  assert.equal('connectPluginManager' in exports, false);
+  assert.equal('pinnedInstallSpec' in exports, false);
 });
 
 test('自定义模型选择器搜索、分组归一化与无原生 <select> 约束', () => {
@@ -223,7 +226,6 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   let registration;
   const windowObj = {
     __ModuleLoader__: { load(value) { registration = value; } },
-    crypto: webcrypto,
     navigator: {},
     innerWidth: 1280,
     innerHeight: 800,
@@ -362,7 +364,6 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   const api = {
     form: { subscribe: () => () => {}, getSnapshot: () => formState, mutate: async () => true },
     catalog: { subscribe: () => () => {}, getSnapshot: () => catalogState, load: async () => catalogState },
-    updater: { subscribe: () => () => {}, getSnapshot: () => ({ version: { phase: 'ready', currentVersion: '26.12.11', latestVersion: '26.12.11' }, manager: { phase: 'ready' }, busy: false }), check: async () => {} },
   };
   const t = (key) => key;
 
@@ -375,6 +376,10 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   const closedTree = renderTree(fakeReact.createElement(exports.AutoReviewCard, { t, api }));
   // 宿主已显示插件名称、版本与介绍，卡片从页签和模型操作开始。
   assert.equal(closedTree.children[0].props.className, 'dsm-ar-nav');
+  assert.deepEqual(
+    findAll(closedTree, (n) => n.props?.role === 'tab').map((n) => n.children.join('')),
+    ['tabModel', 'tabPolicy'],
+  );
   const [modelPanel] = findAll(closedTree, (n) => n.props?.role === 'tabpanel' && !n.props.hidden);
   const [modelSection, defaults, recent] = modelPanel.children;
   const [controls] = findAll(modelSection, (n) => n.props?.className === 'dsm-ar-select-row');

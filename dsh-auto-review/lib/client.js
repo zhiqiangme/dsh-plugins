@@ -6,8 +6,7 @@
  *   - 配置通过 DSH 原生 `configForms.get('dsh-auto-review')` 读写并即时热更新，不另建配置文件；
  *   - 模型列表通过动态 `ctx.inject(['remote.models'])` 调用 `remote.models.catalog()` 获取，
  *     并在旧宿主自动降级兼容 `remote.session.modelCatalog()`；
- *   - 宿主状态、一键模型协议测试与 npm 版本检查走同源 `ctx.webServer` 路由，
- *     正式版插件更新交由 DSH 官方 `remote.pluginManager`（动态 inject）。
+ *   - 宿主状态与一键模型协议测试走同源 `ctx.webServer` 路由。
  */
 
 window.__ModuleLoader__.load({
@@ -37,22 +36,10 @@ window.__ModuleLoader__.load({
     const ENTRY_ID = 'dsh-auto-review';
     const STATUS_PATH = '/plugins/dsh-auto-review/status';
     const TEST_PATH = '/plugins/dsh-auto-review/test';
-    const VERSION_PATH = '/plugins/dsh-auto-review/version';
-
-    const VERSION_LIST_TTL_MS = 10 * 60 * 1000;
-    const APPLIED_STATES = new Set(['applied', 'restart-required', 'overridden']);
-    const IN_USE = 'bundle-in-use';
-    const UPDATE_STEPS = {
-      checking: 'updateCheckingTarget',
-      removing: 'updateRemoving',
-      installing: 'updateInstalling',
-      restoring: 'updateRestoring',
-    };
 
     const TABS = [
       ['model', 'tabModel'],
       ['policy', 'tabPolicy'],
-      ['plugin', 'tabPlugin'],
     ];
 
     const MAX_RETRIES = 10;
@@ -102,11 +89,8 @@ window.__ModuleLoader__.load({
 .dsm-ar-tab[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;background:var(--dsm-ar-text)}
 .dsm-ar-tab:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:-2px}
 .dsm-ar-btn:focus-visible,.dsm-ar-switch:focus-visible,.dsm-ar-seg-btn:focus-visible,.dsm-ar-picker-trigger:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
-.dsm-ar-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsm-ar-warn)}
-.dsm-ar-mark[data-tone=accent]{background:var(--dsm-ar-accent)}
 .dsm-ar-panel{min-width:0;padding:16px 20px 20px}
 .dsm-ar-section+.dsm-ar-section{margin-top:18px;border-top:1px solid var(--dsm-ar-line);padding-top:16px}
-.dsm-ar-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .dsm-ar-section-title{color:var(--dsm-ar-text);font-size:14px;font-weight:600;line-height:1.5}
 .dsm-ar-model-panel{padding-block:20px}
 .dsm-ar-model-panel .dsm-ar-setting-hint{margin:4px 0 0;overflow-wrap:anywhere}
@@ -151,10 +135,6 @@ window.__ModuleLoader__.load({
   .dsm-ar-policy .dsm-ar-setting-row:not(.is-toggle){flex-direction:column;align-items:flex-start;gap:10px}
   .dsm-ar-policy .dsm-ar-setting-control{flex-wrap:wrap;gap:8px}
 }
-.dsm-ar-input{width:100%;max-width:520px;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);color:var(--dsm-ar-text);padding:7px 11px;min-height:36px;transition:border-color .15s,box-shadow .15s}
-.dsm-ar-input:hover:not(:disabled){border-color:var(--dsm-ar-line-strong)}
-.dsm-ar-input:focus{outline:none;border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
-.dsm-ar-input:disabled{opacity:.55;cursor:not-allowed}
 .dsm-ar-num-wrap{display:inline-flex;align-items:center;gap:4px;min-height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--dsm-ar-line);background:var(--dsm-ar-base);transition:border-color .15s,box-shadow .15s}
 .dsm-ar-num-wrap:hover:not([data-disabled=true]){border-color:var(--dsm-ar-line-strong)}
 .dsm-ar-num-wrap:focus-within{border-color:var(--dsm-ar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsm-ar-accent) 22%,transparent)}
@@ -227,12 +207,6 @@ window.__ModuleLoader__.load({
 .dsm-ar-hint{margin:6px 0 0;color:var(--dsm-ar-faint);font-size:12px;line-height:1.6}
 .dsm-ar-line{margin:6px 0 0;color:var(--dsm-ar-faint);font-size:12px;line-height:1.6;word-break:break-all}
 .dsm-ar-line strong{color:var(--dsm-ar-muted);font-weight:500}
-.dsm-ar-code{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);color:var(--dsm-ar-muted)}
-.dsm-ar-badge{flex:none;border-radius:6px;padding:1px 7px;font-size:12px;border:1px solid var(--dsm-ar-line);color:var(--dsm-ar-faint)}
-.dsm-ar-badge-ok{color:var(--dsm-ar-ok);border-color:currentColor}
-.dsm-ar-badge-warn{color:var(--dsm-ar-warn);border-color:currentColor}
-.dsm-ar-badge-error{color:var(--dsm-ar-error);border-color:currentColor}
-.dsm-ar-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
 .dsm-ar-btn{appearance:none;font:inherit;cursor:pointer;border:1px solid var(--dsm-ar-line);border-radius:8px;padding:5px 14px;font-size:13px;line-height:1.5;background:transparent;color:var(--dsm-ar-muted);white-space:nowrap;transition:background-color .15s,border-color .15s,color .15s,transform .12s}
 .dsm-ar-btn:hover:not(:disabled){border-color:var(--dsm-ar-line-strong);color:var(--dsm-ar-text);background:var(--dsm-ar-hover)}
 .dsm-ar-btn:active:not(:disabled){transform:scale(.98)}
@@ -256,7 +230,6 @@ window.__ModuleLoader__.load({
 .dsm-ar-status[data-tone=error]{color:var(--dsm-ar-error)}
 .dsm-ar-status[data-tone=error]::before{background:var(--dsm-ar-error)}
 .dsm-ar-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
-.dsm-ar-install-spec{width:100%;margin-top:8px;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace)}
 /* 宿主侧栏宽度可调，布局应随插件卡片的实际宽度切换。 */
 @container dsm-ar (max-width:640px){
   .dsm-ar-panel,.dsm-ar-foot{padding-inline:14px}
@@ -304,7 +277,6 @@ window.__ModuleLoader__.load({
       summary: '图形化配置自动审查模型，并将新会话默认模式设为自动审查。',
       tabModel: '模型与默认模式',
       tabPolicy: '审查策略与拦截',
-      tabPlugin: '插件更新',
       chipAutoReady: '内置审查已就绪',
       chipAutoMissing: '内置审查未启用',
       defaultSwitchLabel: '新会话默认开启自动审查',
@@ -391,41 +363,6 @@ window.__ModuleLoader__.load({
       reload: '重新载入',
       save: '保存设置',
       saving: '保存中…',
-      updateTitle: '插件更新',
-      updateChecking: '正在检查更新…',
-      updateCheck: '检查更新',
-      updateCheckFailed: '检查更新失败：{reason}',
-      updateCurrent: '当前运行版本：',
-      updateLatestVersion: 'npm 最新版本：',
-      updateUpToDate: '已是最新',
-      updateAvailable: '有新版本',
-      updatePendingRestart: '等待重启',
-      updateNow: '更新到 v{version}',
-      updateUnsupported: '当前 DSH 版本缺少官方插件更新接口。请升级 DSH，或在「插件」页按下面的指定版本重新安装。',
-      updateLinked: '本插件从本地目录安装，请更新源码后重新运行 install-plugins.cmd。',
-      updateManaged: '此安装由 DSH 统一管理，请通过宿主更新。',
-      updateRunning: '正在更新…',
-      updateCheckingTarget: '正在核对目标版本…',
-      updateManagerFailed: '官方插件管理器检查失败：{reason}',
-      updateSucceeded: '已更新到 v{version}。',
-      updateRestartHint: '重启 DSH 后生效。',
-      updateRestoreFailed: '恢复旧版本失败：{reason}。请在「插件」页检查并重新安装。',
-      updateFailed: '更新失败：{reason}',
-      updateInUse: 'DSH 无法在本插件运行时卸下它（bundle-in-use），没有安装新版本，当前版本照常运行。请按下面的指定版本手动重新安装。',
-      updateReselectFailed: 'DSH 拒绝卸载时已把本插件移出启用列表，自动补回失败：{reason}。重启 DSH 前请在「插件」页重新启用本插件。',
-      updateNoCompatible: '官方插件管理器暂未提供可更新的兼容正式版。',
-      updateNotUpdatable: '官方插件管理器不支持更新此安装，请在「插件」页查看安装来源。',
-      updatePinnedInstall: '按指定版本安装',
-      updatePinnedHint: '先复制下面的包名和版本。在「插件」页本插件详情里先关闭「自动审查增强」组件，再卸载本插件，然后在「添加插件」中粘贴安装，装好后重新打开该组件并重启 DSH。配置会原样保留。',
-      updateCopySpec: '复制包名和版本',
-      updateSpecCopied: '已复制 {spec}。',
-      updateSpecCopyFailed: '复制失败，请选中后手动复制。',
-      updateCancelled: '更新已取消。',
-      updateRolledBack: '更新已回滚，插件保持在 v{version}。',
-      updateUnknown: '未能确认更新结果，请检查「插件」页的实际安装版本后重试。',
-      updateRemoving: '正在卸载旧版本…',
-      updateInstalling: '正在安装新版本…',
-      updateRestoring: '正在恢复旧版本…',
     };
 
     const en = {
@@ -435,7 +372,6 @@ window.__ModuleLoader__.load({
       summary: 'Pick a dedicated Auto review model and set Auto review as the default mode for new sessions.',
       tabModel: 'Model & defaults',
       tabPolicy: 'Policy & blocking',
-      tabPlugin: 'Plugin update',
       chipAutoReady: 'Auto review ready',
       chipAutoMissing: 'Auto review disabled',
       defaultSwitchLabel: 'Use Auto review for new sessions',
@@ -522,41 +458,6 @@ window.__ModuleLoader__.load({
       reload: 'Reload',
       save: 'Save settings',
       saving: 'Saving…',
-      updateTitle: 'Plugin update',
-      updateChecking: 'Checking for updates…',
-      updateCheck: 'Check for updates',
-      updateCheckFailed: 'Update check failed: {reason}',
-      updateCurrent: 'Running version: ',
-      updateLatestVersion: 'Latest on npm: ',
-      updateUpToDate: 'up to date',
-      updateAvailable: 'update available',
-      updatePendingRestart: 'waiting for restart',
-      updateNow: 'Update to v{version}',
-      updateUnsupported: 'This DSH version lacks the official plugin update API. Upgrade DSH or reinstall the exact version below.',
-      updateLinked: 'Installed from a local directory. Update source and re-run install-plugins.cmd.',
-      updateManaged: 'Managed by DSH. Update through the host.',
-      updateRunning: 'Updating…',
-      updateCheckingTarget: 'Checking target version…',
-      updateManagerFailed: 'Plugin manager check failed: {reason}',
-      updateSucceeded: 'Updated to v{version}.',
-      updateRestartHint: 'Restart DSH to apply it.',
-      updateRestoreFailed: 'Restoring previous version failed: {reason}.',
-      updateFailed: 'Update failed: {reason}',
-      updateInUse: 'DSH cannot remove this plugin while it runs (bundle-in-use). Reinstall the exact version below manually.',
-      updateReselectFailed: 'Auto re-enabling after refusal failed: {reason}. Re-enable before restarting DSH.',
-      updateNoCompatible: 'No compatible stable update offered by the plugin manager yet.',
-      updateNotUpdatable: 'This installation cannot be updated by the plugin manager.',
-      updatePinnedInstall: 'Install specific version',
-      updatePinnedHint: 'Copy the spec below, disable the plugin component and uninstall it on the Plugins page, add this exact spec, then re-enable and restart DSH.',
-      updateCopySpec: 'Copy package and version',
-      updateSpecCopied: 'Copied {spec}.',
-      updateSpecCopyFailed: 'Copy failed; please copy manually.',
-      updateCancelled: 'Update cancelled.',
-      updateRolledBack: 'Update rolled back; staying at v{version}.',
-      updateUnknown: 'Update outcome could not be confirmed. Check the Plugins page.',
-      updateRemoving: 'Removing previous version…',
-      updateInstalling: 'Installing new version…',
-      updateRestoring: 'Restoring previous version…',
     };
 
     // DSH 0.3 的提问面板没有 detail 插槽，Markdown 也不渲染 HTML 折叠标签。
@@ -882,372 +783,6 @@ window.__ModuleLoader__.load({
         catalog.connectSession(service);
         scoped.effect(() => () => catalog.connectSession(undefined));
       });
-    }
-
-    // ---------- 插件更新器（与仓库内其他维护中插件保持完全一致的官方更新契约） ----------
-
-    const managementReason = (result) =>
-      result?.error?.diagnostic ?? result?.error?.code ?? result?.packageResult?.kind ?? result?.application ?? 'invalid response';
-
-    function officialOutcome(value, target) {
-      const result = value?.result;
-      const application = result?.application;
-      if (value?.restore) {
-        const restored = value.restore;
-        const restoredOk = APPLIED_STATES.has(restored.application) && restored.version === value.from;
-        return {
-          state: restoredOk ? 'rolled-back' : 'failed',
-          installedVersion: restored.version,
-          failure: { message: managementReason(result) },
-          restoreFailure: restoredOk ? undefined : managementReason(restored),
-          outcome: { restartRequired: restored.application === 'restart-required' },
-        };
-      }
-      if (application === 'cancelled') return { state: 'cancelled' };
-      if (value?.step === 'remove' && result?.error?.code === IN_USE) {
-        return { state: 'failed', inUse: true, failure: { message: managementReason(result) } };
-      }
-      if (value?.step === 'install' && APPLIED_STATES.has(application) && result.version === target) {
-        return { state: 'succeeded', installedVersion: result.version, outcome: { restartRequired: application === 'restart-required' } };
-      }
-      return { state: 'failed', failure: { message: managementReason(result) }, unknown: application !== 'failed' };
-    }
-
-    function updateRequestId() {
-      if (typeof window.crypto?.randomUUID === 'function') return window.crypto.randomUUID();
-      const bytes = window.crypto.getRandomValues(new Uint8Array(16));
-      bytes[6] = (bytes[6] & 15) | 64;
-      bytes[8] = (bytes[8] & 63) | 128;
-      const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-      return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-    }
-
-    function pluginManagerOf(remote) {
-      try {
-        return remote?.pluginManager;
-      } catch {
-        return undefined;
-      }
-    }
-
-    function connectPluginManager(ctx, updater) {
-      ctx.inject(['remote.pluginManager'], (scoped) => {
-        updater.connect(scoped.remote);
-        scoped.effect(() => () => updater.connect(undefined));
-      });
-    }
-
-    function versionBelow(installed, target) {
-      const parse = (value) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(value ?? ''))?.slice(1, 4).map(Number);
-      const left = parse(installed);
-      const right = parse(target);
-      if (!left || !right) return String(installed ?? '') !== String(target ?? '');
-      for (let index = 0; index < 3; index += 1) {
-        if (left[index] !== right[index]) return left[index] < right[index];
-      }
-      return /-/.test(String(installed).split('+')[0]) && !/-/.test(String(target).split('+')[0]);
-    }
-
-    function pinnedInstallSpec(version) {
-      if (typeof version !== 'string') return undefined;
-      const match = /^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/.exec(version.trim());
-      return match ? `${PACKAGE_NAME}@${match[1]}` : undefined;
-    }
-
-    function createPluginUpdater(initialRemote) {
-      let remote = initialRemote;
-      let snapshot = { version: { phase: 'loading' }, manager: { phase: 'loading' }, busy: false };
-      const listeners = new Set();
-      let checking;
-      let updating;
-      let versionList;
-      let disposed = false;
-
-      const patch = (value) => {
-        snapshot = { ...snapshot, ...value };
-        for (const listener of listeners) listener();
-      };
-
-      const loadVersion = async (force) => {
-        try {
-          const payload = await requestJson(force ? `${VERSION_PATH}?force=1` : VERSION_PATH, 'GET');
-          patch({ version: { ...payload, phase: payload.ok ? 'ready' : 'error' } });
-        } catch (error) {
-          patch({ version: { ...snapshot.version, phase: 'error', reason: errorText(error) } });
-        }
-      };
-
-      const readManager = async () => {
-        const manager = pluginManagerOf(remote);
-        const official = typeof manager?.listVersions === 'function' && typeof manager?.updateBundle === 'function';
-        let bundle;
-        try {
-          if (typeof manager?.listBundles === 'function') {
-            const bundles = unwrap(await manager.listBundles());
-            if (!Array.isArray(bundles)) throw new Error('Invalid bundle list');
-            bundle = bundles.find((item) => item.name === PACKAGE_NAME);
-          }
-        } catch (error) {
-          if (official) throw error;
-        }
-        const state = {
-          local: /^(?:file:|link:)/.test(bundle?.source ?? ''),
-          managed: bundle?.official === true || bundle?.availability === 'installation',
-          installedVersion: bundle?.version,
-        };
-        if (!official) return { ...state, phase: 'unsupported' };
-        if (!bundle || bundle.updatable !== true) return { ...state, phase: 'blocked' };
-        return { ...state, phase: 'ready' };
-      };
-
-      const listCandidate = async (state, force) => {
-        const fresh = versionList?.installed === state.installedVersion && Date.now() - versionList.at < VERSION_LIST_TTL_MS;
-        if (fresh && !force) return versionList.value;
-        if (!force && snapshot.version.phase === 'ready' && !snapshot.version.updateAvailable) {
-          return { candidate: undefined };
-        }
-        const list = unwrap(await pluginManagerOf(remote).listVersions(PACKAGE_NAME, {}));
-        if (list?.status === 'refused') {
-          if (list.problem === 'not-updatable') return { phase: 'blocked', reason: list.reason };
-          throw new Error(list.reason ?? list.problem);
-        }
-        if (list?.status !== 'listed' || !Array.isArray(list.versions)) throw new Error('Invalid version list');
-        const candidate = list.versions.find(
-          (item) => item.bundle === true && item.prerelease === false && !item.deprecated && !item.incompatible && pinnedInstallSpec(item.version),
-        );
-        const value = { installedVersion: list.installed, candidate: candidate?.version, registry: list.registry };
-        versionList = { installed: state.installedVersion, at: Date.now(), value };
-        return value;
-      };
-
-      const run = (force, quiet) => {
-        if (disposed) return Promise.resolve();
-        if (updating) return updating;
-        if (checking) return checking;
-        if (!quiet) {
-          patch({
-            version: { ...snapshot.version, phase: 'loading' },
-            manager: { ...snapshot.manager, phase: 'loading' },
-          });
-        }
-        const failure = (error) => ({ phase: 'error', reason: errorText(error) });
-        checking = Promise.all([loadVersion(force), readManager().catch(failure)])
-          .then(async ([, state]) => {
-            let manager = state;
-            if (manager.phase === 'ready') {
-              try {
-                manager = { ...manager, ...(await listCandidate(manager, force)) };
-              } catch (error) {
-                manager = { ...manager, ...failure(error) };
-              }
-            }
-            const { operation } = snapshot;
-            const stale = operation?.installedVersion && manager.installedVersion && manager.installedVersion !== operation.installedVersion;
-            patch({ manager, operation: stale ? undefined : operation });
-          })
-          .finally(() => {
-            checking = undefined;
-          });
-        return checking;
-      };
-
-      const reselect = async (manager) => {
-        try {
-          const bundles = unwrap(await manager.listBundles());
-          const bundle = Array.isArray(bundles) ? bundles.find((item) => item.name === PACKAGE_NAME) : undefined;
-          if (!bundle || bundle.enabled !== false) return undefined;
-          if (typeof manager.setBundleEnabled !== 'function') return 'setBundleEnabled unavailable';
-          const result = unwrap(await manager.setBundleEnabled(PACKAGE_NAME, true));
-          return APPLIED_STATES.has(result?.application) ? undefined : managementReason(result);
-        } catch (error) {
-          return errorText(error);
-        }
-      };
-
-      const startOfficial = (target, registry) => {
-        const requestId = updateRequestId();
-        // 更新途中本插件可能被卸载导致动态 inject 撤下，先持有引用以便 bundle-in-use 时补回启用状态。
-        const manager = pluginManagerOf(remote);
-        patch({ busy: true, operation: { state: 'running', step: 'checking', requestId } });
-        updating = Promise.resolve()
-          .then(async () => {
-            let off;
-            try {
-              off = remote.$on('plugin-manager/update-state', (progress) => {
-                if (progress.requestId === requestId && UPDATE_STEPS[progress.step]) {
-                  patch({ operation: { ...snapshot.operation, step: progress.step } });
-                }
-              });
-              const answer = await manager.updateBundle(PACKAGE_NAME, target, { registry, requestId });
-              const operation = officialOutcome(unwrap(answer), target);
-              if (operation.inUse) {
-                const reason = await reselect(manager);
-                if (reason) operation.reselectFailure = reason;
-              }
-              const installedVersion = operation.installedVersion ?? snapshot.manager.installedVersion;
-              patch({ operation, manager: { ...snapshot.manager, installedVersion } });
-            } catch (error) {
-              patch({ operation: { state: 'failed', failure: { message: errorText(error) }, unknown: true } });
-            } finally {
-              if (typeof off === 'function') off();
-              versionList = undefined;
-              patch({ busy: false, manager: { ...snapshot.manager, candidate: undefined } });
-              updating = undefined;
-            }
-          });
-        return updating;
-      };
-
-      return {
-        getSnapshot: () => snapshot,
-        subscribe: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-        check: (force = false) => run(force, false),
-        refresh: () => run(false, true),
-        connect: (scoped) => {
-          remote = scoped ?? initialRemote;
-          if (scoped && (checking || snapshot.manager.phase !== 'loading')) {
-            Promise.resolve(checking).catch(() => {}).then(() => run(false, true));
-          }
-        },
-        startUpdate: () => {
-          if (disposed) return Promise.resolve();
-          if (updating) return updating;
-          const { manager } = snapshot;
-          if (!checking && manager.phase === 'ready' && manager.candidate) {
-            return startOfficial(manager.candidate, manager.registry);
-          }
-          return Promise.resolve();
-        },
-        dispose: () => {
-          disposed = true;
-          listeners.clear();
-        },
-      };
-    }
-
-    function updateBlockerKey(manager) {
-      if (manager.local) return 'updateLinked';
-      if (manager.managed) return 'updateManaged';
-      if (manager.phase === 'blocked') return 'updateNotUpdatable';
-      if (manager.phase === 'ready') return 'updateNoCompatible';
-      if (manager.phase === 'unsupported') return 'updateUnsupported';
-      return undefined;
-    }
-
-    function renderUpdatePanel(update, notice, actions, t) {
-      const { version, manager, operation } = update;
-      const running = update.busy === true;
-      const ready = version.phase === 'ready';
-      const unsupported = manager.phase === 'unsupported';
-      const local = manager.local === true;
-      const managed = manager.managed === true;
-      const installed = operation?.state === 'succeeded' ? operation.installedVersion : manager.installedVersion;
-      const latestInstalled = ready && Boolean(installed) && !versionBelow(installed, version.latestVersion);
-      const outdated = ready && version.updateAvailable && !latestInstalled;
-
-      let target;
-      if (manager.phase === 'ready' && manager.candidate && (!installed || versionBelow(installed, manager.candidate))) {
-        target = manager.candidate;
-      }
-
-      const head = [h('span', { key: 'title', className: 'dsm-ar-section-title' }, t('updateTitle'))];
-      if (ready) {
-        const pending = latestInstalled && operation?.state === 'succeeded' ? operation.outcome : undefined;
-        const badge = pending?.restartRequired
-          ? ['warn', t('updatePendingRestart')]
-          : target || outdated ? ['warn', t('updateAvailable')] : ['ok', t('updateUpToDate')];
-        head.push(h('span', { key: 'badge', className: `dsm-ar-badge dsm-ar-badge-${badge[0]}` }, badge[1]));
-      }
-      const checkBusy = version.phase === 'loading' || manager.phase === 'loading';
-      const controls = [
-        h('button', {
-          key: 'check', type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small',
-          disabled: checkBusy || running, onClick: actions.checkUpdate,
-        }, t('updateCheck')),
-      ];
-      if (target) {
-        controls.push(h('button', {
-          key: 'update', type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary',
-          disabled: running, onClick: actions.startUpdate,
-        }, running ? t('updateRunning') : t('updateNow', { version: target })));
-      }
-
-      const blocks = [
-        h('div', { key: 'head', className: 'dsm-ar-section-head' },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, ...head),
-          h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, ...controls)),
-      ];
-
-      if (version.phase === 'loading') blocks.push(h('p', { key: 'checking', className: 'dsm-ar-line' }, t('updateChecking')));
-      else if (version.phase === 'error') {
-        blocks.push(h('p', { key: 'verErr', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateCheckFailed', { reason: version.reason })));
-      }
-      if (version.currentVersion) {
-        blocks.push(h('p', { key: 'versions', className: 'dsm-ar-line' },
-          t('updateCurrent'), h('code', { className: 'dsm-ar-code' }, `v${version.currentVersion}`),
-          ...(ready ? ['  ·  ', t('updateLatestVersion'), h('code', { className: 'dsm-ar-code' }, `v${version.latestVersion}`)] : [])));
-      }
-      if (manager.phase === 'error') {
-        blocks.push(h('p', { key: 'mgrErr', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateManagerFailed', { reason: manager.reason })));
-      }
-      const blocker = outdated && !target && !operation ? updateBlockerKey(manager) : undefined;
-      if (blocker) blocks.push(h('p', { key: 'blocker', className: 'dsm-ar-line' }, t(blocker)));
-
-      if (operation?.state === 'running') {
-        blocks.push(h('p', { key: 'progress', className: 'dsm-ar-line' }, t(UPDATE_STEPS[operation.step] ?? 'updateRunning')));
-      } else if (operation?.state === 'succeeded') {
-        const text = operation.outcome?.restartRequired
-          ? `${t('updateSucceeded', { version: operation.installedVersion })} ${t('updateRestartHint')}`
-          : t('updateSucceeded', { version: operation.installedVersion });
-        blocks.push(h('p', { key: 'done', className: 'dsm-ar-notice dsm-ar-notice-ok', role: 'status' }, text));
-      } else if (operation?.state === 'failed' && operation.inUse) {
-        blocks.push(h('p', { key: 'inUse', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateInUse')));
-        if (operation.reselectFailure) {
-          blocks.push(h('p', { key: 'reselect', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateReselectFailed', { reason: operation.reselectFailure })));
-        }
-      } else if (operation?.state === 'failed') {
-        blocks.push(h('p', { key: 'failed', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateFailed', { reason: operation.failure?.message ?? '' })));
-        if (operation.restoreFailure) {
-          blocks.push(h('p', { key: 'restoreErr', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateRestoreFailed', { reason: operation.restoreFailure })));
-        }
-        if (operation.unknown) {
-          blocks.push(h('p', { key: 'unknown', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateUnknown')));
-        }
-      } else if (operation?.state === 'cancelled') {
-        blocks.push(h('p', { key: 'cancelled', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, t('updateCancelled')));
-      } else if (operation?.state === 'rolled-back') {
-        const parts = [];
-        if (operation.failure?.message) parts.push(t('updateFailed', { reason: operation.failure.message }));
-        parts.push(t('updateRolledBack', { version: operation.installedVersion }));
-        if (operation.outcome?.restartRequired) parts.push(t('updateRestartHint'));
-        blocks.push(h('p', { key: 'rolledBack', className: 'dsm-ar-notice dsm-ar-notice-error', role: 'status' }, parts.join(' ')));
-      }
-
-      const spec = outdated ? pinnedInstallSpec(version.latestVersion) : undefined;
-      if (spec && !running && !local && !managed && (unsupported || manager.phase === 'error' || operation?.inUse)) {
-        blocks.push(h('details', { key: 'pinned', open: unsupported || operation?.inUse === true, style: { marginTop: '10px' } },
-          h('summary', { className: 'dsm-ar-line', style: { cursor: 'pointer' } }, t('updatePinnedInstall')),
-          h('p', { className: 'dsm-ar-hint' }, t('updatePinnedHint')),
-          h('input', {
-            className: 'dsm-ar-input dsm-ar-install-spec', type: 'text', readOnly: true, value: spec,
-            'aria-label': t('updatePinnedInstall'), onFocus: (event) => event.currentTarget.select(),
-          }),
-          h('div', { className: 'dsm-ar-toolbar' },
-            h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', onClick: actions.copyInstallSpec }, t('updateCopySpec')))));
-      }
-
-      if (notice) {
-        blocks.push(h('p', {
-          key: 'notice',
-          className: `dsm-ar-notice dsm-ar-notice-${notice.tone === 'error' ? 'error' : 'ok'}`,
-          role: 'status',
-        }, notice.text));
-      }
-
-      return blocks;
     }
 
     function formatOutcome(outcome, t) {
@@ -1704,10 +1239,6 @@ window.__ModuleLoader__.load({
         (listener) => api.catalog.subscribe(listener),
         () => api.catalog.getSnapshot(),
       );
-      const update = useSyncExternalStore(
-        (listener) => api.updater.subscribe(listener),
-        () => api.updater.getSnapshot(),
-      );
 
       const [tab, setTab] = useState('model');
       const [draft, setDraft] = useState(null);
@@ -1718,7 +1249,6 @@ window.__ModuleLoader__.load({
       const [hostStatus, setHostStatus] = useState(null);
       const [testing, setTesting] = useState(false);
       const [testResult, setTestResult] = useState(null);
-      const [updateNotice, setUpdateNotice] = useState(null);
       const cardRef = useRef(null);
 
       const attachCard = useCallback((node) => {
@@ -1744,7 +1274,6 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         void api.catalog.load();
-        void api.updater.check();
         void loadHostStatus();
       }, [api, loadHostStatus]);
 
@@ -1872,27 +1401,6 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const updateActions = {
-        checkUpdate: () => {
-          setUpdateNotice(null);
-          return api.updater.check(true);
-        },
-        startUpdate: () => {
-          setUpdateNotice(null);
-          return api.updater.startUpdate();
-        },
-        copyInstallSpec: async () => {
-          const spec = pinnedInstallSpec(update.version.latestVersion);
-          if (!spec) return;
-          try {
-            await window.navigator.clipboard.writeText(spec);
-            setUpdateNotice({ tone: 'ok', text: t('updateSpecCopied', { spec }) });
-          } catch {
-            setUpdateNotice({ tone: 'error', text: t('updateSpecCopyFailed') });
-          }
-        },
-      };
-
       const defaultModel = hostStatus?.defaultModel ?? catalog.defaultModel;
       const defaultModelLabel = defaultModel?.provider && defaultModel?.model
         ? `${defaultModel.provider} / ${defaultModel.model}`
@@ -1906,13 +1414,9 @@ window.__ModuleLoader__.load({
       const retriesInvalid = draft.reviewRetries === null;
       const hasInvalid = timeoutInvalid || retriesInvalid;
 
-      const updateReady = update.version?.phase === 'ready'
-        && update.version.updateAvailable
-        && update.operation?.state !== 'succeeded';
       const autoAvailable = hostStatus?.autoAvailable;
       const fallbackPreset = hostStatus?.hostDefaultPreset;
       const lastReview = hostStatus?.lastReview;
-      const footerVisible = tab !== 'plugin' || dirty;
       const isModified = hasInvalid || !sameDraft(draft, formSnapshot.value);
       const isDefault = !hasInvalid && sameDraft(draft, defaultDraft(formSnapshot.base));
       const footerStatus = timeoutInvalid ? { tone: 'error', text: t('timeoutInvalid') }
@@ -2110,10 +1614,6 @@ window.__ModuleLoader__.load({
         }),
         policySwitch('chineseReason', 'dsm-ar-zh-reason')));
 
-      const pluginPanel = h('div', {
-        key: 'panel-plugin', className: 'dsm-ar-panel', role: 'tabpanel', hidden: tab !== 'plugin',
-      }, ...renderUpdatePanel(update, updateNotice, updateActions, t));
-
       return h('section', { className: 'dsm-ar-card', ref: attachCard },
         h('div', { className: 'dsm-ar-nav' },
           h('div', { className: 'dsm-ar-tabs', role: 'tablist', 'aria-label': t('title') },
@@ -2121,11 +1621,7 @@ window.__ModuleLoader__.load({
               h('button', {
                 key: id, type: 'button', role: 'tab', className: 'dsm-ar-tab',
                 'aria-selected': tab === id, onClick: () => setTab(id),
-              },
-              t(labelKey),
-              id === 'plugin' && updateReady
-                ? h('span', { className: 'dsm-ar-mark', 'data-tone': 'accent', role: 'img', 'aria-label': t('updateAvailable') })
-                : null))),
+              }, t(labelKey)))),
           autoAvailable !== undefined
             ? h('span', { className: 'dsm-ar-ready', 'data-tone': autoAvailable ? 'ok' : 'warn' },
               autoAvailable ? t('chipAutoReady') : t('chipAutoMissing'))
@@ -2133,16 +1629,13 @@ window.__ModuleLoader__.load({
 
         modelPanel,
         policyPanel,
-        pluginPanel,
 
-        footerVisible
-          ? h('div', { className: 'dsm-ar-foot' },
-            h('p', { className: 'dsm-ar-status', role: 'status', 'aria-live': 'polite', 'data-tone': footerStatus.tone }, footerStatus.text),
-            h('div', { className: 'dsm-ar-actions' },
-              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: disabled || isDefault, onClick: reset }, t('resetDefaults')),
-              isModified ? h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving, onClick: reload }, t('reload')) : null,
-              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || hasInvalid || !isModified, onClick: save }, saving ? t('saving') : t('save'))))
-          : null);
+        h('div', { className: 'dsm-ar-foot' },
+          h('p', { className: 'dsm-ar-status', role: 'status', 'aria-live': 'polite', 'data-tone': footerStatus.tone }, footerStatus.text),
+          h('div', { className: 'dsm-ar-actions' },
+            h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: disabled || isDefault, onClick: reset }, t('resetDefaults')),
+            isModified ? h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving, onClick: reload }, t('reload')) : null,
+            h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || hasInvalid || !isModified, onClick: save }, saving ? t('saving') : t('save')))));
     }
 
     function listenSafely(ctx, eventName, handler) {
@@ -2176,12 +1669,7 @@ window.__ModuleLoader__.load({
         listenSafely(ctx, eventName, () => { void catalog.load(); });
       }
 
-      const updater = createPluginUpdater(ctx.remote);
-      ctx.effect(() => () => updater.dispose(), `${name}: plugin updater`);
-      connectPluginManager(ctx, updater);
-      listenSafely(ctx, 'plugin-manager/changed', () => { void updater.refresh(); });
-
-      const api = { form, catalog, updater };
+      const api = { form, catalog };
 
       const registerCard = (slotName, key) => {
         try {
@@ -2212,9 +1700,6 @@ window.__ModuleLoader__.load({
     exports.AutoReviewCard = AutoReviewCard;
     exports.createModelCatalog = createModelCatalog;
     exports.connectModelCatalog = connectModelCatalog;
-    exports.createPluginUpdater = createPluginUpdater;
-    exports.connectPluginManager = connectPluginManager;
-    exports.pinnedInstallSpec = pinnedInstallSpec;
     exports.normalizeDraft = normalizeDraft;
     exports.defaultDraft = defaultDraft;
     exports.routeKeyOf = routeKeyOf;

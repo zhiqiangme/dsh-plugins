@@ -149,7 +149,7 @@ export function apply(ctx, config = {}) {
     `${name}: review choice wrapper`,
   );
 
-  // 4. 插件详情页状态、模型测试与版本检查路由。
+  // 4. 插件详情页状态与模型测试路由。
   registerPanelRoutes(ctx, {
     logger,
     getSettings,
