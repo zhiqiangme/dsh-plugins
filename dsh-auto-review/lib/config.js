@@ -9,6 +9,8 @@
 import z from '@deepseek-ai/schemastery';
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
+export const DEFAULT_RETRIES = 1;
+export const MAX_RETRIES = 10;
 export const SCOPE_ALL = 'all';
 export const SCOPE_SENSITIVE = 'sensitive';
 export const ON_BLOCK_ASK = 'ask';
@@ -25,7 +27,17 @@ export const Config = z.object({
   chineseReason: z.boolean().default(true).description('要求拒绝原因使用简体中文说明操作影响与拒绝理由').volatile(),
   onBlock: z.string().default(ON_BLOCK_DENY).description('审查拒绝或失败时：deny（沿用 DSH 默认处理）或 ask（询问是否放行一次）').volatile(),
   reviewTimeoutMs: z.number().default(DEFAULT_TIMEOUT_MS).description('审查请求超时毫秒数，0 表示不限时').volatile(),
+  reviewRetries: z.number().default(DEFAULT_RETRIES).description('审查失败后的自动重试次数（0 表示不重试，上限 10）').volatile(),
 });
+
+/** 归一化审查失败自动重试次数；非法或负数回退默认值，超过上限按 MAX_RETRIES 截断。 */
+export function normalizeReviewRetries(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return DEFAULT_RETRIES;
+  if (typeof value === 'string' && value.trim() === '') return DEFAULT_RETRIES;
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw < 0) return DEFAULT_RETRIES;
+  return Math.min(Math.floor(raw), MAX_RETRIES);
+}
 
 /** 兼容 Cordis Volatile 包装对象与单元测试里的普通值。 */
 export function readVolatile(entry, fallback) {
@@ -50,6 +62,7 @@ export function readSettings(config = {}) {
   const onBlock = rawOnBlock === ON_BLOCK_ASK ? ON_BLOCK_ASK : ON_BLOCK_DENY;
   const rawTimeout = Number(readVolatile(config.reviewTimeoutMs, DEFAULT_TIMEOUT_MS));
   const reviewTimeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 0 ? Math.floor(rawTimeout) : DEFAULT_TIMEOUT_MS;
+  const reviewRetries = normalizeReviewRetries(readVolatile(config.reviewRetries, DEFAULT_RETRIES));
   return {
     defaultAutoReview: readVolatile(config.defaultAutoReview, true) !== false,
     provider,
@@ -61,5 +74,6 @@ export function readSettings(config = {}) {
     chineseReason: readVolatile(config.chineseReason, true) !== false,
     onBlock,
     reviewTimeoutMs,
+    reviewRetries,
   };
 }

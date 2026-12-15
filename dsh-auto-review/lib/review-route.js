@@ -11,7 +11,7 @@
  *     不支持时自动省略并记录日志，避免因切换模型后残留旧思考强度导致审查失败。
  */
 
-import { DEFAULT_TIMEOUT_MS } from './config.js';
+import { DEFAULT_TIMEOUT_MS, normalizeReviewRetries } from './config.js';
 import { allowDecisionStream, reviewScopeDecision } from './review-scope.js';
 
 export const REVIEW_POLICY_PREFIX = 'REVIEW_POLICY\n';
@@ -344,6 +344,8 @@ export function routeReview(options, settings, deps) {
     : withChineseReasonPolicy(options.system);
   const timeoutMs = Number(settings.reviewTimeoutMs ?? DEFAULT_TIMEOUT_MS);
   const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
+  const maxRetries = normalizeReviewRetries(settings.reviewRetries);
+  const maxAttempts = maxRetries + 1;
   const requestedEffort = useCustom ? String(settings.reasoningEffort ?? '').trim() : '';
 
   const sameRoute = options.provider === targetProvider
@@ -380,7 +382,7 @@ export function routeReview(options, settings, deps) {
       yield* deps.dispatch(next);
     }
 
-    for (let attempt = 1; attempt <= 2; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const deadline = hasTimeout ? new AbortController() : undefined;
       const signal = combineSignals(options.signal, deadline?.signal);
       // 宿主只接受一个审查结果，先隔离本次流，防止半截 JSON 或失败结束块污染重试。
@@ -406,8 +408,10 @@ export function routeReview(options, settings, deps) {
           reason: thrown.message,
         };
       }
-      if (attempt === 1 && ['timeout', 'error', 'invalid'].includes(result.outcome)) {
-        deps.logger?.warn?.(`[dsh-auto-review] 首次审查失败（${result.outcome}），自动重试一次`);
+      if (attempt < maxAttempts && ['timeout', 'error', 'invalid'].includes(result.outcome)) {
+        deps.logger?.warn?.(
+          `[dsh-auto-review] 第 ${attempt} 次审查失败（${result.outcome}），准备第 ${attempt}/${maxRetries} 次自动重试`,
+        );
         continue;
       }
       deps.onRecord?.({

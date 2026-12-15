@@ -229,6 +229,59 @@ test('Cordis 默认配置下连续失败沿用 DSH 默认处理，不弹出询�
   assert.deepEqual(trace, ['gate', 'review', 'review']);
 });
 
+test('Cordis 中按 reviewRetries 配置执行 0 次与多次自动重试，失败用尽后仅询问一次', async () => {
+  for (const { reviewRetries, succeedAt, expectedKind, expectedTrace } of [
+    { reviewRetries: 0, succeedAt: Infinity, expectedKind: 'deny', expectedTrace: ['gate', 'review', 'ask'] },
+    { reviewRetries: 2, succeedAt: 3, expectedKind: 'allow', expectedTrace: ['gate', 'review', 'review', 'review'] },
+    { reviewRetries: 2, succeedAt: Infinity, expectedKind: 'deny', expectedTrace: ['gate', 'review', 'review', 'review', 'ask'] },
+  ]) {
+    const root = new Context();
+    const trace = [];
+    let llm;
+    class Questions extends Service {
+      constructor(ctx) { super(ctx, 'userQuestions'); }
+      async ask() {
+        trace.push('ask');
+        return { answers: [] };
+      }
+    }
+    await root.plugin({
+      name: 'host',
+      apply(ctx) {
+        llm = new MockLlm(ctx);
+        new Questions(ctx);
+      },
+    });
+    const fiber = root.plugin(plugin, { chineseReason: false, reviewTimeoutMs: 0, reviewRetries, onBlock: 'ask' });
+    await fiber;
+    try {
+      let attempt = 0;
+      llm.respond = async function* () {
+        attempt += 1;
+        trace.push('review');
+        if (attempt < succeedAt) throw new Error('unavailable');
+        yield { type: 'text-delta', index: 0, text: '{"risk":"low","decision":"allow"}' };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      };
+      const exec = { name: 'read', agent: {} };
+      const result = await root.waterfall('tools/pre-execute', exec, async () => {
+        trace.push('gate');
+        try {
+          const stream = llm.stream({ provider: 'p', model: 'm', purpose: 'auto-review' });
+          for await (const _chunk of stream) { /* drain */ }
+          return { kind: 'allow' };
+        } catch (error) {
+          return { kind: 'deny', info: { code: 'AUTO_REVIEW_FAILED', reason: error.message } };
+        }
+      });
+      assert.equal(result.kind, expectedKind);
+      assert.deepEqual(trace, expectedTrace);
+    } finally {
+      await fiber.dispose();
+    }
+  }
+});
+
 test('真实 Cordis：兄弟插件触发 llm-pi-ai/request-headers 时为 Magpie 自动审查请求注入用途头，卸载后停止注入', async () => {
   const root = new Context();
   let piAiCtx;

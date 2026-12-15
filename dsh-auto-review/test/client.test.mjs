@@ -41,6 +41,7 @@ test('面板与后端默认策略一致，保留旧配置的自定义时长和�
   const expectedPolicyDefaults = {
     scope: 'all',
     reviewTimeoutMs: 60_000,
+    reviewRetries: 1,
     onBlock: 'deny',
     chineseReason: true,
   };
@@ -66,6 +67,22 @@ test('面板与后端默认策略一致，保留旧配置的自定义时长和�
   ]) {
     assert.equal(readSettings(config).reviewTimeoutMs, expected);
     assert.equal(exports.normalizeDraft(config).reviewTimeoutMs, expected);
+  }
+  for (const [config, expected] of [
+    [{}, 1],
+    [{ reviewRetries: 0 }, 0],
+    [{ reviewRetries: 3 }, 3],
+    [{ reviewRetries: 2.9 }, 2],
+    [{ reviewRetries: 10 }, 10],
+    [{ reviewRetries: 15 }, 10],
+    [{ reviewRetries: -1 }, 1],
+    [{ reviewRetries: '' }, 1],
+    [{ reviewRetries: '4' }, 4],
+    [{ reviewRetries: 'invalid' }, 1],
+    [{ reviewRetries: false }, 1],
+  ]) {
+    assert.equal(readSettings(config).reviewRetries, expected);
+    assert.equal(exports.normalizeDraft(config).reviewRetries, expected);
   }
 });
 
@@ -407,7 +424,8 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   assert.equal(byId('dsm-ar-internet').props.checked, true);
   assert.equal(byId('dsm-ar-mcp').props.checked, false);
   assert.equal(byId('dsm-ar-timeout').props.value, '60');
-  assert.ok(byText('timeoutRetry'));
+  assert.equal(byId('dsm-ar-retries').props.value, '1');
+  assert.equal(byText('retriesReset'), undefined);
   const typeSeconds = (value) => byId('dsm-ar-timeout').props.onChange({ target: { value } });
   for (const invalid of ['', '-1', '0.0001', '2147483.648']) {
     typeSeconds(invalid);
@@ -423,6 +441,25 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   }
   byText('timeoutReset').props.onClick();
   assert.equal(byId('dsm-ar-timeout').props.value, '60');
+
+  const typeRetries = (value) => byId('dsm-ar-retries').props.onChange({ target: { value } });
+  for (const invalid of ['', '-1', '1.5', '11', 'abc']) {
+    typeRetries(invalid);
+    assert.equal(byText('save').props.disabled, true);
+    assert.equal(byId('dsm-ar-retries').props['aria-invalid'], true);
+    assert.ok(byText('retriesInvalid'));
+  }
+  for (const [input, count] of [['0', 0], ['3', 3], ['10', 10]]) {
+    typeRetries(input);
+    assert.equal(byText('save').props.disabled, false);
+    assert.equal(byId('dsm-ar-retries').props['aria-invalid'], false);
+    const ops = exports.buildSaveOps(cardSlots[1]);
+    assert.equal(ops.find((op) => op.path[0] === 'reviewRetries').value, count);
+    assert.ok(!ops.some((op) => op.path[0] === 'retriesInput'));
+  }
+  byText('retriesReset').props.onClick();
+  assert.equal(byId('dsm-ar-retries').props.value, '1');
+  assert.equal(byText('retriesReset'), undefined);
   assert.equal(cardSlots[1].scope, 'sensitive');
   assert.equal(cardSlots[1].reviewMcp, false);
 });

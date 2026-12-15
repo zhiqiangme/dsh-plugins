@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { MAX_RETRIES } from '../lib/config.js';
 import {
   MAGPIE_REVIEW_HEADER_VALUE,
   MAGPIE_REVIEW_KIND,
@@ -309,6 +310,158 @@ test('用户取消时即使不限时且适配器未响应也能结束，不发�
   });
   await assert.rejects(collect(stream), { name: 'AbortError' });
   assert.equal(calls, 1);
+});
+
+test('reviewRetries 为 0 时失败直接结束，不自动重试', async () => {
+  for (const scenario of [
+    {
+      name: 'error',
+      dispatch: () => { throw new Error('offline'); },
+      expectReject: /offline/,
+      outcome: 'error',
+    },
+    {
+      name: 'invalid',
+      dispatch: () => decisionChunks('not JSON'),
+      outcome: 'invalid',
+    },
+    {
+      name: 'timeout',
+      timeoutMs: 15,
+      dispatch: async function* () { await new Promise(() => {}); },
+      outcome: 'timeout',
+    },
+  ]) {
+    let calls = 0;
+    const records = [];
+    const warnings = [];
+    const stream = routeReview(
+      frozenReviewOptions(),
+      { chineseReason: false, reviewTimeoutMs: scenario.timeoutMs ?? 0, reviewRetries: 0 },
+      {
+        dispatch(req) {
+          calls += 1;
+          return scenario.dispatch(req);
+        },
+        logger: { warn: (msg) => warnings.push(msg) },
+        onRecord: (r) => records.push(r),
+      },
+    );
+    if (scenario.expectReject) {
+      await assert.rejects(collect(stream), scenario.expectReject, scenario.name);
+    } else {
+      const chunks = await collect(stream);
+      if (scenario.outcome === 'timeout') {
+        assert.equal(chunks.at(-1).reason.failure?.code, REVIEWER_TIMEOUT_CODE);
+      }
+    }
+    assert.equal(calls, 1, `${scenario.name} 不应重试`);
+    assert.equal(warnings.length, 0);
+    assert.deepEqual(records.map((r) => r.outcome), [scenario.outcome]);
+  }
+});
+
+test('可配置多次自动重试：中途恢复只返回成功轮结果，全部失败或越界按上限截断', async () => {
+  const allow = '{"risk":"low","decision":"allow"}';
+
+  // 1. reviewRetries=3：前 3 轮依次出错/输出无效/超时，第 4 轮成功
+  {
+    let calls = 0;
+    const records = [];
+    const warnings = [];
+    const chunks = await collect(routeReview(
+      frozenReviewOptions(),
+      { chineseReason: false, reviewTimeoutMs: 15, reviewRetries: 3 },
+      {
+        dispatch() {
+          calls += 1;
+          if (calls === 1) throw new Error('network glitch');
+          if (calls === 2) return decisionChunks('not json');
+          if (calls === 3) return (async function* () { await new Promise(() => {}); })();
+          return decisionChunks(allow);
+        },
+        logger: { warn: (msg) => warnings.push(msg) },
+        onRecord: (r) => records.push(r),
+      },
+    ));
+    assert.equal(calls, 4);
+    assert.equal(warnings.length, 3);
+    assert.deepEqual(chunks, await collect(decisionChunks(allow)));
+    assert.deepEqual(records.map((r) => r.outcome), ['allow']);
+  }
+
+  // 2. reviewRetries=2：3 轮全部失败后抛出最后一轮异常
+  {
+    let calls = 0;
+    const records = [];
+    const warnings = [];
+    const stream = routeReview(
+      frozenReviewOptions(),
+      { chineseReason: false, reviewTimeoutMs: 0, reviewRetries: 2 },
+      {
+        dispatch() {
+          calls += 1;
+          throw new Error(`fail-${calls}`);
+        },
+        logger: { warn: (msg) => warnings.push(msg) },
+        onRecord: (r) => records.push(r),
+      },
+    );
+    await assert.rejects(collect(stream), /fail-3/);
+    assert.equal(calls, 3);
+    assert.equal(warnings.length, 2);
+    assert.deepEqual(records.map((r) => r.outcome), ['error']);
+  }
+
+  // 3. 配置多次重试时，明确拒绝与中途取消仍立即停止
+  {
+    let denyCalls = 0;
+    await collect(routeReview(
+      frozenReviewOptions(),
+      { chineseReason: false, reviewTimeoutMs: 0, reviewRetries: 3 },
+      {
+        dispatch() {
+          denyCalls += 1;
+          return decisionChunks('{"risk":"high","decision":"deny","reason":"禁止"}');
+        },
+      },
+    ));
+    assert.equal(denyCalls, 1);
+
+    const caller = new AbortController();
+    let abortCalls = 0;
+    const stream = routeReview(
+      frozenReviewOptions({ signal: caller.signal }),
+      { chineseReason: false, reviewTimeoutMs: 0, reviewRetries: 3 },
+      {
+        async *dispatch() {
+          abortCalls += 1;
+          if (abortCalls === 1) throw new Error('transient');
+          caller.abort();
+          await new Promise(() => {});
+        },
+      },
+    );
+    await assert.rejects(collect(stream), { name: 'AbortError' });
+    assert.equal(abortCalls, 2);
+  }
+
+  // 4. 超过 MAX_RETRIES 的配置按上限截断，避免失控重试
+  {
+    let calls = 0;
+    const stream = routeReview(
+      frozenReviewOptions(),
+      { chineseReason: false, reviewTimeoutMs: 0, reviewRetries: 99 },
+      {
+        dispatch() {
+          calls += 1;
+          throw new Error('down');
+        },
+      },
+    );
+    await assert.rejects(collect(stream), /down/);
+    assert.equal(calls, MAX_RETRIES + 1);
+  }
 });
 
 test('parseStrictDecision 严格核对 DSH 允许的 6 种 JSON 形态', () => {

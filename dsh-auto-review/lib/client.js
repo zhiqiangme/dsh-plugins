@@ -55,6 +55,8 @@ window.__ModuleLoader__.load({
       ['plugin', 'tabPlugin'],
     ];
 
+    const MAX_RETRIES = 10;
+
     const DEFAULTS = Object.freeze({
       defaultAutoReview: true,
       provider: '',
@@ -66,6 +68,7 @@ window.__ModuleLoader__.load({
       chineseReason: true,
       onBlock: 'deny',
       reviewTimeoutMs: 60_000,
+      reviewRetries: 1,
     });
 
     const openedPages = new WeakSet();
@@ -137,12 +140,12 @@ window.__ModuleLoader__.load({
 .dsm-ar-choice input:checked{border:4px solid var(--dsm-ar-accent);background:var(--dsm-ar-surface)}
 .dsm-ar-choice input:focus-visible{outline:2px solid var(--dsm-ar-accent);outline-offset:2px}
 .dsm-ar-policy .dsm-ar-setting-row{padding:0;border:0}
+.dsm-ar-policy .dsm-ar-section-title+.dsm-ar-setting-row{margin-top:10px}
+.dsm-ar-policy .dsm-ar-section>.dsm-ar-setting-row+.dsm-ar-setting-row{margin-top:12px;padding-top:12px;border-top:1px solid var(--dsm-ar-line-soft)}
 .dsm-ar-policy .is-toggle{flex-wrap:nowrap;margin-top:14px}
 .dsm-ar-filters .is-toggle{margin:0;padding:10px 14px;border-radius:8px;background:color-mix(in srgb,var(--dsm-ar-base) 45%,transparent)}
 .dsm-ar-policy .dsm-ar-setting-control{gap:12px}
 .dsm-ar-policy .dsm-ar-num-wrap:has([aria-invalid=true]){border-color:var(--dsm-ar-error)}
-.dsm-ar-retry{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--dsm-ar-accent)}
-.dsm-ar-timeout-title{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
 @container dsm-ar (max-width:600px){
   .dsm-ar-choices,.dsm-ar-filters{grid-template-columns:1fr;gap:8px}
   .dsm-ar-policy .dsm-ar-setting-row:not(.is-toggle){flex-direction:column;align-items:flex-start;gap:10px}
@@ -356,19 +359,25 @@ window.__ModuleLoader__.load({
       reviewInternetHint: '网页搜索、抓取、研究和插件市场',
       reviewMcp: '审查 MCP 调用',
       reviewMcpHint: '外部工具调用和资源读取',
-      onBlockLabel: '模型拒绝或连续两次审查失败时',
+      onBlockLabel: '模型拒绝或审查失败时',
       onBlockAsk: '询问我',
       onBlockAskHint: '查看原因和操作详情，再选择维持拒绝或放行一次。未确认时维持拒绝。',
       onBlockDeny: '沿用 DSH 默认处理',
       onBlockDenyHint: '由 DSH 按当前权限设置处理，插件不再弹出选择卡片。',
       chineseReason: '用简体中文说明拒绝原因',
       chineseReasonHint: '要求模型说明操作的影响和拒绝理由。',
-      timeoutLabel: '审查超时保护',
+      timeoutSectionTitle: '超时与重试',
+      timeoutLabel: '单次审查超时',
       timeoutUnit: '秒',
-      timeoutHint: '每次默认等待 60 秒，设为 0 不限时。仅在超时、请求出错或结果无效时重试。',
-      timeoutRetry: '自动重试 1 次',
+      timeoutHint: '每次审查默认等待 60 秒，设为 0 不限时。',
       timeoutReset: '恢复 60 秒',
       timeoutInvalid: '请输入 0 至 2147483.647 秒，最多保留三位小数。',
+      retriesLabel: '失败后自动重试',
+      retriesUnit: '次',
+      retriesUnitSingular: '次',
+      retriesHint: '仅在超时、请求出错或结果无效时重试；设为 0 不重试，默认 1 次。',
+      retriesReset: '恢复 1 次',
+      retriesInvalid: '自动重试次数请输入 0 至 10 之间的整数。',
       statusClean: '已保存',
       statusDirty: '有未保存的更改',
       statusReadOnly: '当前配置为只读，无法保存。',
@@ -481,19 +490,25 @@ window.__ModuleLoader__.load({
       reviewInternetHint: 'Search, fetch, research and plugin marketplace',
       reviewMcp: 'Review MCP calls',
       reviewMcpHint: 'External tools and resource reads',
-      onBlockLabel: 'When the reviewer denies a call or fails twice',
+      onBlockLabel: 'When the reviewer denies a call or fails',
       onBlockAsk: 'Ask me',
       onBlockAskHint: 'Check the reason and details, then keep the denial or allow once. Unanswered requests stay denied.',
       onBlockDeny: 'Use DSH defaults',
       onBlockDenyHint: 'Follow the current DSH permissions without an extra prompt from the plugin.',
       chineseReason: 'Explain denials in Simplified Chinese',
       chineseReasonHint: 'Ask the reviewer to explain what the call does and why it was denied.',
-      timeoutLabel: 'Review timeout',
+      timeoutSectionTitle: 'Timeout & retries',
+      timeoutLabel: 'Per-attempt timeout',
       timeoutUnit: 's',
-      timeoutHint: 'Each attempt gets 60 seconds by default. Set 0 for no limit. Only timeouts, errors and invalid results trigger a retry.',
-      timeoutRetry: 'One automatic retry',
+      timeoutHint: 'Each attempt gets 60 seconds by default. Set 0 for no limit.',
       timeoutReset: 'Reset to 60 s',
       timeoutInvalid: 'Enter 0 to 2147483.647 seconds with up to three decimal places.',
+      retriesLabel: 'Automatic retries on failure',
+      retriesUnit: 'retries',
+      retriesUnitSingular: 'retry',
+      retriesHint: 'Only timeouts, errors and invalid results trigger a retry. Set 0 to disable (default: 1).',
+      retriesReset: 'Reset to 1',
+      retriesInvalid: 'Enter a whole number from 0 to 10 for automatic retries.',
       statusClean: 'Saved',
       statusDirty: 'Unsaved changes',
       statusReadOnly: 'Settings are read-only in this deployment.',
@@ -635,6 +650,14 @@ window.__ModuleLoader__.load({
       return payload;
     }
 
+    function normalizeRetries(value) {
+      if (typeof value !== 'number' && typeof value !== 'string') return DEFAULTS.reviewRetries;
+      if (typeof value === 'string' && value.trim() === '') return DEFAULTS.reviewRetries;
+      const raw = Number(value);
+      if (!Number.isFinite(raw) || raw < 0) return DEFAULTS.reviewRetries;
+      return Math.min(Math.floor(raw), MAX_RETRIES);
+    }
+
     /** 把原始配置快照归一化成稳定结构，便于脏态比较与保存。 */
     function normalizeDraft(value) {
       const source = value && typeof value === 'object' ? value : {};
@@ -655,6 +678,7 @@ window.__ModuleLoader__.load({
         chineseReason: source.chineseReason !== false,
         onBlock: rawOnBlock === 'ask' ? 'ask' : 'deny',
         reviewTimeoutMs: Number.isFinite(rawTimeout) && rawTimeout >= 0 ? Math.floor(rawTimeout) : DEFAULTS.reviewTimeoutMs,
+        reviewRetries: normalizeRetries(source.reviewRetries),
       };
     }
 
@@ -1665,6 +1689,12 @@ window.__ModuleLoader__.load({
       return ms <= 2_147_483_647 ? ms : null;
     }
 
+    function parseRetries(value) {
+      if (!/^\d+$/.test(value)) return null;
+      const count = Number(value);
+      return Number.isSafeInteger(count) && count <= MAX_RETRIES ? count : null;
+    }
+
     function AutoReviewCard({ t, api, view }) {
       const formSnapshot = useSyncExternalStore(
         (listener) => api.form.subscribe(listener),
@@ -1873,6 +1903,8 @@ window.__ModuleLoader__.load({
         ...efforts.map((effort) => ({ value: effort.id, label: effort.name || effort.id })),
       ];
       const timeoutInvalid = draft.reviewTimeoutMs === null;
+      const retriesInvalid = draft.reviewRetries === null;
+      const hasInvalid = timeoutInvalid || retriesInvalid;
 
       const updateReady = update.version?.phase === 'ready'
         && update.version.updateAvailable
@@ -1881,12 +1913,13 @@ window.__ModuleLoader__.load({
       const fallbackPreset = hostStatus?.hostDefaultPreset;
       const lastReview = hostStatus?.lastReview;
       const footerVisible = tab !== 'plugin' || dirty;
-      const isModified = timeoutInvalid || !sameDraft(draft, formSnapshot.value);
-      const isDefault = !timeoutInvalid && sameDraft(draft, defaultDraft(formSnapshot.base));
+      const isModified = hasInvalid || !sameDraft(draft, formSnapshot.value);
+      const isDefault = !hasInvalid && sameDraft(draft, defaultDraft(formSnapshot.base));
       const footerStatus = timeoutInvalid ? { tone: 'error', text: t('timeoutInvalid') }
-        : saveNotice ?? (!writable ? { tone: 'error', text: t('statusReadOnly') }
-          : isModified ? { tone: 'warn', text: t('statusDirty') }
-            : { tone: 'idle', text: t('statusClean') });
+        : retriesInvalid ? { tone: 'error', text: t('retriesInvalid') }
+          : saveNotice ?? (!writable ? { tone: 'error', text: t('statusReadOnly') }
+            : isModified ? { tone: 'warn', text: t('statusDirty') }
+              : { tone: 'idle', text: t('statusClean') });
 
       const modelPanel = h('div', {
         key: 'panel-model', className: 'dsm-ar-panel dsm-ar-model-panel', role: 'tabpanel', hidden: tab !== 'model',
@@ -2022,14 +2055,10 @@ window.__ModuleLoader__.load({
           policySwitch('reviewMcp', 'dsm-ar-mcp')),
         draft.scope === 'sensitive' && h('p', { className: 'dsm-ar-hint' }, t('scopeHint'))),
       h('div', { className: 'dsm-ar-section' },
+        h('div', { className: 'dsm-ar-section-title' }, t('timeoutSectionTitle')),
         h('div', { className: 'dsm-ar-setting-row' },
           h('div', { className: 'dsm-ar-setting-copy' },
-            h('div', { className: 'dsm-ar-timeout-title' },
-              h('label', { className: 'dsm-ar-section-title', htmlFor: 'dsm-ar-timeout' }, t('timeoutLabel')),
-              h('span', { className: 'dsm-ar-retry' },
-                h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
-                  h('path', { d: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })),
-                t('timeoutRetry'))),
+            h('label', { className: 'dsm-ar-setting-title', htmlFor: 'dsm-ar-timeout' }, t('timeoutLabel')),
             h('span', { className: 'dsm-ar-setting-hint', id: 'dsm-ar-timeout-hint' }, t('timeoutHint'))),
           h('div', { className: 'dsm-ar-setting-control' },
             draft.reviewTimeoutMs !== DEFAULTS.reviewTimeoutMs && h('button', {
@@ -2047,7 +2076,29 @@ window.__ModuleLoader__.load({
                   edit({ timeoutInput, reviewTimeoutMs: parseTimeoutSeconds(timeoutInput) });
                 },
               }),
-              h('span', { className: 'dsm-ar-num-unit', id: 'dsm-ar-timeout-unit' }, t('timeoutUnit')))))),
+              h('span', { className: 'dsm-ar-num-unit', id: 'dsm-ar-timeout-unit' }, t('timeoutUnit'))))),
+        h('div', { className: 'dsm-ar-setting-row' },
+          h('div', { className: 'dsm-ar-setting-copy' },
+            h('label', { className: 'dsm-ar-setting-title', htmlFor: 'dsm-ar-retries' }, t('retriesLabel')),
+            h('span', { className: 'dsm-ar-setting-hint', id: 'dsm-ar-retries-hint' }, t('retriesHint'))),
+          h('div', { className: 'dsm-ar-setting-control' },
+            draft.reviewRetries !== DEFAULTS.reviewRetries && h('button', {
+              type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled,
+              onClick: () => edit({ reviewRetries: DEFAULTS.reviewRetries, retriesInput: undefined }),
+            }, t('retriesReset')),
+            h('div', { className: 'dsm-ar-num-wrap', 'data-disabled': disabled },
+              h('input', {
+                id: 'dsm-ar-retries', className: 'dsm-ar-num-input', type: 'number', inputMode: 'numeric',
+                min: 0, max: MAX_RETRIES, step: 1, disabled, 'aria-invalid': retriesInvalid,
+                'aria-describedby': 'dsm-ar-retries-unit dsm-ar-retries-hint',
+                value: draft.retriesInput ?? String(draft.reviewRetries),
+                onChange: (event) => {
+                  const retriesInput = event.target.value;
+                  edit({ retriesInput, reviewRetries: parseRetries(retriesInput) });
+                },
+              }),
+              h('span', { className: 'dsm-ar-num-unit', id: 'dsm-ar-retries-unit' },
+                t(draft.reviewRetries === 1 ? 'retriesUnitSingular' : 'retriesUnit')))))),
       h('div', { className: 'dsm-ar-section' },
         h(PolicyChoices, {
           id: 'dsm-ar-on-block', title: t('onBlockLabel'), value: draft.onBlock, disabled,
@@ -2090,7 +2141,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsm-ar-actions' },
               h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: disabled || isDefault, onClick: reset }, t('resetDefaults')),
               isModified ? h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving, onClick: reload }, t('reload')) : null,
-              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || timeoutInvalid || !isModified, onClick: save }, saving ? t('saving') : t('save'))))
+              h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || hasInvalid || !isModified, onClick: save }, saving ? t('saving') : t('save'))))
           : null);
     }
 
