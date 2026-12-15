@@ -2,7 +2,19 @@
 
 面向 DeepSeek Harness 0.3.0-rc.1 的独立插件。打开 **插件 → 会话默认设置**，修改后自动保存。无需安装自动审查增强或指定模型供应商。
 
-## 从源码安装
+## 安装
+
+### 从 npm 安装（推荐）
+
+先**完全退出** DSH 桌面版（包括托盘退出），然后在终端执行：
+
+```powershell
+dsh plugin --profile desktop add @zhiqiangme/dsh-session-defaults
+```
+
+重新打开 DSH 后，打开 **插件 → 会话默认设置** 即可配置。装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。
+
+### 从源码安装
 
 完全退出桌面版（含托盘），在仓库根目录执行以下命令，然后重新打开 DSH。
 

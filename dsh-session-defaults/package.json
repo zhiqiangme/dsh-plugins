@@ -1,6 +1,6 @@
 {
   "name": "@zhiqiangme/dsh-session-defaults",
-  "version": "26.12.14",
+  "version": "26.12.15",
   "description": "图形化设置新会话的智能体团队协作、默认推理等级和切换模型后的推理偏好。",
   "keywords": [
     "dsh",

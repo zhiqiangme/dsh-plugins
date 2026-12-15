@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | [dsh-tavily-search](dsh-tavily-search/) | `@zhiqiangme/dsh-tavily-search` | 在 DSH「网页搜索与获取」中选择 Tavily，或在插件卡片里一键接入。兼容旧版 DSH 的搜索接口 |
 | [dsh-auto-review](dsh-auto-review/) | `@zhiqiangme/dsh-auto-review` | 图形化为 DSH 自动审查指定独立模型、将新会话默认权限模式设为自动审查，并支持敏感范围过滤、中文拒绝原因、超时保护与拒绝询问 |
-| [dsh-session-defaults](dsh-session-defaults/) | `@zhiqiangme/dsh-session-defaults` | 图形化设置新会话的智能体团队协作和推理等级，切换模型时优先使用 Max。首次发布前请从源码安装 |
+| [dsh-session-defaults](dsh-session-defaults/) | `@zhiqiangme/dsh-session-defaults` | 图形化设置新会话的智能体团队协作和推理等级，切换模型时优先使用 Max |
 
 插件自身的行为与配置见各自目录下的 README。
 
@@ -21,6 +21,7 @@
 ```powershell
 dsh plugin --profile desktop add @zhiqiangme/dsh-tavily-search
 dsh plugin --profile desktop add @zhiqiangme/dsh-auto-review
+dsh plugin --profile desktop add @zhiqiangme/dsh-session-defaults
 ```
 
 重新打开 DSH 即生效，插件出现在「插件」页。装到 Web / CLI 就把 `desktop` 换成 `web` / `headless`。
@@ -30,8 +31,10 @@ dsh plugin --profile desktop add @zhiqiangme/dsh-auto-review
 ```powershell
 dsh plugin --profile desktop update --latest @zhiqiangme/dsh-tavily-search
 dsh plugin --profile desktop update --latest @zhiqiangme/dsh-auto-review
+dsh plugin --profile desktop update --latest @zhiqiangme/dsh-session-defaults
 dsh plugin --profile desktop remove @zhiqiangme/dsh-tavily-search
 dsh plugin --profile desktop remove @zhiqiangme/dsh-auto-review
+dsh plugin --profile desktop remove @zhiqiangme/dsh-session-defaults
 ```
 
 - 更新要带 `--latest`：版本号按日期编排，跨年时主版本号会变（`26.x` → `27.x`），不带它不会升过去。
