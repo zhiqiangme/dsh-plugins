@@ -82,18 +82,13 @@ export function apply(ctx, config) {
       if (!editor) return;
       setup.effect(() => {
         const controller = new AbortController();
-        const start = () => {
-          const profile = getService(setup, 'profileContext');
-          autoConnect({ profile, editor, providerId: name, resolved, signal: controller.signal })
-            .catch((error) => logger.warn(`[${name}] 自动接入失败：${error.message}`));
-        };
-        const ready = getService(setup, 'appReady');
-        // 安装或热重载期间不等待写配置，避免和宿主持有的 profile 锁相互等待。
-        const cancel = typeof ready?.onReady === 'function' ? ready.onReady(start) : scheduleSetup(start);
-        return () => {
-          controller.abort();
-          cancel?.();
-        };
+        // 不在挂载中等待配置写入，安装和热重载可能已持有 profile 锁。
+        autoConnect({
+          profile: getService(setup, 'profileContext'),
+          ready: getService(setup, 'appReady'),
+          editor, webService: web, providerId: name, resolved, signal: controller.signal,
+        }).catch((error) => logger.warn(`[${name}] 自动接入失败：${error.message}`));
+        return () => controller.abort();
       }, `${name}: first-install search setup`);
     });
   });
@@ -119,11 +114,6 @@ export function apply(ctx, config) {
     },
     `${name}: search endpoint`,
   );
-}
-
-function scheduleSetup(start) {
-  const timer = setImmediate(start);
-  return () => clearImmediate(timer);
 }
 
 function createSearchProvider(search, options) {
