@@ -109,8 +109,9 @@ export function installDefaultAutoReview(ctx, { isEnabled, logger }) {
 
   const tryApply = (session, source) => {
     if (!session || handled.has(session)) return false;
-    if (!isEnabled()) {
-      // 开关关闭期间创建的会话记为已处理：之后用户再打开开关，只影响后续新建会话。
+    // 延迟补切和扫描都按 startup 处理，必须在丢失原始来源前排除恢复会话。
+    // 开关关闭时创建的会话也不应在之后打开开关时被追溯修改。
+    if (!isEnabled() || (source !== undefined && source !== 'startup')) {
       handled.add(session);
       pending.delete(session);
       return false;

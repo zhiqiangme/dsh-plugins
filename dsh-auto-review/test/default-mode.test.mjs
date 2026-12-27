@@ -176,6 +176,31 @@ test('启动竞态：内置 auto-review 晚于初始空白会话注册时，cata
   assert.equal(perms.current(initialSession), 'workspace-write');
 });
 
+test('权限服务晚加载时只补切新建会话，恢复的空白会话保持原权限', async () => {
+  const root = new Context();
+  const fresh = createSession({ id: 'fresh' });
+  const resumed = createSession({ id: 'resumed' });
+  await root.plugin({
+    name: 'auto-review-default',
+    apply(ctx) { installDefaultAutoReview(ctx, { isEnabled: () => true }); },
+  });
+  await root.serial('agent/created', { agent: { session: fresh }, source: 'startup' });
+  await root.serial('agent/created', { agent: { session: resumed }, source: 'resume' });
+
+  let perms;
+  await root.plugin({
+    name: 'late-host',
+    apply(ctx) {
+      new FakeAgents(ctx, [{ session: fresh }, { session: resumed }]);
+      perms = new FakePermissionPresets(ctx, { defaultPreset: 'danger-full-access' });
+    },
+  });
+  root.emit('permission-presets/catalog-changed');
+  assert.equal(perms.current(fresh), AUTO_PRESET);
+  assert.equal(perms.current(resumed), 'danger-full-access');
+  assert.deepEqual(perms.setCalls, [{ sessionId: 'fresh', name: AUTO_PRESET }]);
+});
+
 test('开关关闭时不改动新会话，之后再打开也不追溯之前建好的空白会话', async () => {
   const root = new Context();
   let enabled = false;
