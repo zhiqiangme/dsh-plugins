@@ -56,7 +56,7 @@ window.__ModuleLoader__.load({
     }
 
     const name = 'dsh-tavily-search-client';
-    const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'configForms'];
+    const inject = ['slots', 'locale', 'remote', 'remote:credentials', 'configForms'];
     const namespace = 'settings.dsh-tavily-search';
     /** 与 lib/web.js 的面板路由必须一致。 */
     const STATUS_PATH = '/plugins/dsh-tavily-search/status';

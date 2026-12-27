@@ -2,11 +2,13 @@
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）插件：用 **Tavily** 给 DSH 的「网页搜索」供数。
 
-## DSH 0.2.2-rc.2
+## DSH 0.4.0-rc.1
 
 1. 首次安装并加载后，使用 DSH 默认搜索配置的 profile 会自动选择 **Tavily**。已有搜索提供方选择或旧版接入配置的用户，可在 Tavily 卡片里点「接入网页搜索」，或到「网页搜索与获取」手动选择。
 2. 在「插件 → Tavily 联网搜索 → API Key」添加密钥。升级时可沿用 DSH 凭据库中已保存的 Tavily 密钥。
 3. 在 Tavily 卡片的「搜索接口」页签点「测试搜索」，确认 Tavily 能返回结果。
+
+选用 Tavily 后，DSH 在至少有一个非空密钥时才向模型提供 `web_search`。添加或删除密钥后，DSH 会重新检查，无需重启。检查只读取本地配置，不验证额度和密钥有效性，实际连通性可通过「测试搜索」确认。
 
 DSH 直接调用 Tavily 提供方（`dsh-tavily-search`）。「恢复默认」会恢复 profile 的默认搜索提供方，之后重启也会沿用该选择。网页获取在内置页面独立配置。原生搜索使用插件的 `maxResults` 及 DSH `web_search` 的结果上限。
 

@@ -269,7 +269,7 @@ test('卡片注册到两个 slot，key 逐字等于包名与行 id；宿主 UI �
     ],
   );
   assert.equal(module.name, 'dsh-tavily-search-client');
-  assert.deepEqual(module.inject, ['slots', 'locale', 'remote', 'remote.credentials', 'configForms']);
+  assert.deepEqual(module.inject, ['slots', 'locale', 'remote', 'remote:credentials', 'configForms']);
   // 0.3.0 的模块加载器只保证预加载 external 列表里的模块，未声明时可能退化成普通输入框
   assert.deepEqual(PACKAGE.dsh.client.external, ['@deepseek-ai/dsh-client-ui-primitives']);
 });

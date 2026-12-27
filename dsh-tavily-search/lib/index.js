@@ -70,7 +70,7 @@ export function apply(ctx, config) {
     // 只有能枚举提供方的宿主才在内置页面显示第三方选项，旧宿主继续使用兼容接口。
     if (typeof web?.listProviders !== 'function' || typeof web.registerSearchProvider !== 'function') return;
     scoped.effect(() => {
-      const provider = createSearchProvider(search, resolved.shim);
+      const provider = createSearchProvider(search, resolved.shim, resolveApiKey);
       const dispose = web.registerSearchProvider(provider);
       nativeProvider = provider;
       return () => {
@@ -116,7 +116,7 @@ export function apply(ctx, config) {
   );
 }
 
-function createSearchProvider(search, options) {
+function createSearchProvider(search, options, resolveApiKey) {
   return {
     id: name,
     title: 'Tavily',
@@ -124,7 +124,11 @@ function createSearchProvider(search, options) {
       zh: '使用 Tavily 联网搜索，额度由插件中配置的 Tavily API Key 提供。',
       en: 'Search the web with Tavily using the API keys configured in the plugin.',
     },
+    // 提供方始终可选。RC1 在凭据变化时重新调用 ready，据此决定是否向模型提供 web_search。
     available: () => true,
+    async ready() {
+      return (await resolveApiKey()).length > 0;
+    },
     async search({ query, maxResults }, signal) {
       const request = parseSearchApiRequest({ query, count: maxResults }, options);
       if (request.body) throw new Error(request.body.error.message);

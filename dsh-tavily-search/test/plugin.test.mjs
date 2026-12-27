@@ -102,6 +102,32 @@ test('apply 后监听端口，key 从凭据服务现取；卸载后端口释放'
   assert.equal(await healthy(port), false, '卸载后端口应释放');
 });
 
+test('RC1 搜索就绪状态随任意密钥槽增删变化，检查不访问上游也不切换提供方', async t => {
+  const credentials = fakeCredentials();
+  let provider;
+  const ctx = fakeContext({
+    credentials,
+    web: {
+      listProviders: () => ({ search: [provider], fetch: [] }),
+      registerSearchProvider(value) { provider = value; return () => {}; },
+    },
+  });
+  apply(ctx, { port: await freePort() });
+  t.after(() => ctx.dispose());
+  assert.equal(provider.available(), true);
+  assert.equal(await provider.ready('deepseek-account'), false);
+  credentials.values.set('TAVILY_API_KEY', '   ');
+  assert.equal(await provider.ready(), false);
+  credentials.values.set('TAVILY_API_KEY_10', 'tvly-example');
+  assert.equal(await provider.ready('other'), true);
+  credentials.values.set('TAVILY_API_KEY_2', 'tvly-second');
+  credentials.values.delete('TAVILY_API_KEY_10');
+  assert.equal(await provider.ready(), true);
+  credentials.values.clear();
+  assert.equal(await provider.ready(), false);
+  assert.equal(provider.available(), true);
+});
+
 test('提供方下拉框：注册 Tavily 并通过宿主搜索，兼容端口被占用时仍能使用', async (t) => {
   const scenario = {
     requests: [],
