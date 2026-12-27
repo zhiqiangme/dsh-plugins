@@ -11,7 +11,7 @@ const route = (model, reasoningEffort, provider = 'magpie') => ({ provider, mode
 async function fixture(t, config = {}, teamConfig = {}) {
   const root = new Context();
   const entry = { options: { id: 'agent-team', name: '@deepseek-ai/dsh-agent-team', config: { maxTasks: 256, ...teamConfig } }, fiber: {} };
-  let handler, lookup = async (_, model) => ({
+  let lookup = async (_, model) => ({
     reasoning: model === 'free' ? reasoning('high') : reasoning('low', 'high', 'max'),
   });
   await root.plugin({ name: 'host', apply(ctx) {
@@ -31,11 +31,6 @@ async function fixture(t, config = {}, teamConfig = {}) {
     new class extends Service {
       constructor() { super(ctx, 'configEditor'); }
       entries() { return [entry]; }
-      async edit(row, change) { row.options.config = change(row.options.config); }
-    }();
-    new class extends Service {
-      constructor() { super(ctx, 'webServer'); }
-      register(options) { handler = options.handler; return () => { handler = undefined; }; }
     }();
     new class extends Service {
       constructor() { super(ctx, 'settings'); }
@@ -59,14 +54,7 @@ async function fixture(t, config = {}, teamConfig = {}) {
     await root.serial('agent/created', { source, agent });
     return agent;
   }
-  async function request(value, previous, peer = {}) {
-    const res = { writeHead(code) { this.code = code; }, end(data) { this.data = JSON.parse(data); } };
-    await handler({ method: value === undefined ? 'GET' : 'POST', headers: {
-      'x-dsh-team-default': String(value), 'x-dsh-team-previous': String(previous),
-    } }, res, peer);
-    return res;
-  }
-  return { root, create, request, entry, setLookup(fn) { lookup = fn; } };
+  return { root, create, entry, setLookup(fn) { lookup = fn; } };
 }
 
 test('新建开启团队协作，切换模型设 Max，手动选 High 和 Default 均保留', async t => {
@@ -154,15 +142,17 @@ test('显式的团队关闭记录优先，模型不提供推理能力时不写�
   assert.deepEqual(agent.changes, []);
 });
 
-test('团队原生配置读写需要鉴权和匹配旧值，保留 maxTasks 和显式关闭', async t => {
-  const { request, entry, create } = await fixture(t);
-  assert.equal((await request()).data.enabled, null);
-  assert.equal((await request(false, null, null)).code, 401);
-  assert.equal((await request('bad', null)).code, 400);
-  assert.equal((await request(false, null)).code, 200);
-  assert.equal((await create()).team, undefined);
-  assert.equal((await request(true, null)).code, 409);
-  assert.equal((await request(true, false)).code, 200);
-  assert.deepEqual(entry.options.config, { defaultEnabled: true, maxTasks: 256 });
-  assert.equal((await request()).data.enabled, true);
+test('原生团队开关实时变化时尊重显式值，未配置时才补开团队', async t => {
+  const { entry, create } = await fixture(t);
+  const first = await create();
+  assert.equal(first.team, true);
+  assert.deepEqual(entry.options.config, { maxTasks: 256 });
+  for (const defaultEnabled of [false, true]) {
+    entry.options.config.defaultEnabled = defaultEnabled;
+    // 已设置时由内置团队服务负责，插件不重复调用 setEnabled。
+    assert.equal((await create()).team, undefined);
+    assert.equal(first.team, true);
+  }
+  delete entry.options.config.defaultEnabled;
+  assert.equal((await create()).team, true);
 });

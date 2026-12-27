@@ -1,7 +1,7 @@
 window.__ModuleLoader__.load({
   id: '@zhiqiangme/dsh-session-defaults',
   factory(require) {
-    const { createElement: h, useState, useEffect, useSyncExternalStore } = require('react');
+    const { createElement: h, useState, useSyncExternalStore } = require('react');
     const id = 'dsh-session-defaults';
     const pkg = '@zhiqiangme/' + id;
     const ns = 'settings.' + id;
@@ -11,8 +11,8 @@ window.__ModuleLoader__.load({
       new: '新会话', change: '切换模型时自动设置', target: '切换后的等级',
       fallback: '不支持目标等级时', highest: '最高可用等级', original: '保留 DSH 的选择',
       manual: '允许手动调整', manualHint: '关闭后，手动调档也会恢复到切换后的目标等级。',
-      loading: '正在读取设置…', failed: '操作失败，请重新载入后重试。', conflict: '设置已在其他页面更改，请重新载入。',
-      reload: '重新载入', saved: '已保存', saving: '正在保存…', auto: '修改后自动保存',
+      loading: '正在读取设置…', failed: '操作失败，请重试。', conflict: '设置已更改，请核对当前值后重试。',
+      teamMissing: '当前 DSH 未提供团队默认设置。', saved: '已保存', saving: '正在保存…', auto: '修改后自动保存',
     };
     const en = {
       team: 'Enable Agent Teams for new sessions', teamHint: 'Saved in DSH, even after uninstall. Current sessions stay unchanged.',
@@ -20,8 +20,8 @@ window.__ModuleLoader__.load({
       new: 'New sessions', change: 'Set effort on model switch', target: 'After switching',
       fallback: 'If unavailable', highest: 'Highest available', original: 'Keep DSH selection',
       manual: 'Allow manual changes', manualHint: 'When off, manual changes also revert to the model switch target.',
-      loading: 'Loading…', failed: 'Could not read or save settings. Reload and try again.', conflict: 'Settings changed elsewhere. Reload to continue.',
-      reload: 'Reload', saved: 'Saved', saving: 'Saving…', auto: 'Changes save automatically',
+      loading: 'Loading…', failed: 'Could not read or save settings. Try again.', conflict: 'Settings changed. Check the current value and try again.',
+      teamMissing: 'Team defaults are unavailable in this version of DSH.', saved: 'Saved', saving: 'Saving…', auto: 'Changes save automatically',
     };
     const css = `
       .dsd-card{max-width:720px;margin:auto;font-size:14px;line-height:1.5}
@@ -40,51 +40,33 @@ window.__ModuleLoader__.load({
       .dsd-card [role=alert]{color:#d97736}
     `;
 
-    async function teamRequest(enabled, previous) {
-      const response = await fetch('/plugins/dsh-session-defaults/team', enabled === undefined
-        ? { cache: 'no-store' }
-        : { method: 'POST', headers: {
-          'X-DSH-Team-Default': String(enabled), 'X-DSH-Team-Previous': String(previous),
-        } });
-      if (!response.ok) throw new Error(response.status === 409 ? 'conflict' : 'failed');
-      return (await response.json()).enabled;
+    function useForm(form) {
+      return useSyncExternalStore(fn => form.subscribe(fn), () => form.getSnapshot());
     }
 
-    function Card({ form, t }) {
-      const snap = useSyncExternalStore(fn => form.subscribe(fn), () => form.getSnapshot());
-      const [team, setTeam] = useState();
-      const [teamError, setTeamError] = useState('');
-      const [reload, setReload] = useState(0);
+    function Card({ form, teamForm, t }) {
+      const snap = useForm(form);
+      const team = useForm(teamForm);
       const [busy, setBusy] = useState(false);
       const [notice, setNotice] = useState('auto');
-      useEffect(() => {
-        let active = true;
-        teamRequest().then(value => { if (active) setTeam(value); })
-          .catch(() => { if (active) setTeamError('failed'); });
-        return () => { active = false; };
-      }, [reload]);
-
       const disabled = busy || !snap.writable;
-      async function saveTeam(value) {
+      const teamDisabled = busy || !team.writable;
+      // value 包含 DSH 的 schema 默认值 false。只有用户显式保存过 false 才关闭插件的默认开启行为。
+      const hasTeamChoice = typeof team.user?.defaultEnabled === 'boolean';
+      const teamEnabled = hasTeamChoice ? team.user.defaultEnabled : true;
+
+      async function change(key, value, target = form, revision = snap.revision) {
         setBusy(true);
         try {
-          setTeam(await teamRequest(value, team));
-          setNotice('saved');
-        } catch (error) {
-          setTeamError(error.message === 'conflict' ? 'conflict' : 'failed');
-        } finally { setBusy(false); }
-      }
-      async function change(key, value) {
-        setBusy(true);
-        try {
-          const ok = await form.mutate([{ op: 'set', path: [key], value }], snap.revision);
+          const ok = await target.mutate([{ op: 'set', path: [key], value }], revision);
           setNotice(ok ? 'saved' : 'conflict');
         } catch { setNotice('failed'); }
         finally { setBusy(false); }
       }
+      const saveTeam = value => change('defaultEnabled', value, teamForm, team.revision);
       const row = (title, control, hint) => h('label', null,
         h('span', null, t(title), hint && h('small', null, t(hint))), control);
-      const toggle = (checked, save) => h('input', { type: 'checkbox', role: 'switch', checked, disabled,
+      const toggle = (checked, save, locked = disabled) => h('input', { type: 'checkbox', role: 'switch', checked, disabled: locked,
         onChange: event => save(event.target.checked) });
       const values = snap.value;
       const select = (key, options, parse = String) => h('select', {
@@ -93,12 +75,10 @@ window.__ModuleLoader__.load({
       const levels = [['max', 'Max'], ['xhigh', 'XHigh'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['minimal', 'Minimal']];
       return h('div', { className: 'dsd-card' }, h('style', null, css),
         h('section', null,
-          teamError ? h('footer', { role: 'alert' }, t(teamError), h('button', { type: 'button',
-            onClick: () => { setTeamError(''); setTeam(undefined); setReload(reload + 1); } }, t('reload')))
-            : team === undefined ? h('p', null, t('loading'))
-              : row('team', toggle(team ?? true, saveTeam), 'teamHint'),
-          !teamError && team === null && h('footer', null, t('inherited'),
-            h('button', { type: 'button', disabled, onClick: () => saveTeam(true) }, t('pin')))),
+          team.status !== 'ready' ? h('p', null, t(team.status === 'loading' ? 'loading' : 'teamMissing'))
+            : row('team', toggle(teamEnabled, saveTeam, teamDisabled), 'teamHint'),
+          team.status === 'ready' && !hasTeamChoice && h('footer', null, t('inherited'),
+            h('button', { type: 'button', disabled: teamDisabled, onClick: () => saveTeam(true) }, t('pin')))),
         h('strong', null, t('effort')),
         snap.status !== 'ready' ? h('p', null, t(['error', 'unavailable'].includes(snap.status) ? 'failed' : 'loading'))
           : h('section', null,
@@ -113,10 +93,11 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(ns, { zh, en }), 'session defaults locale');
       const form = ctx.configForms.get(id);
+      const teamForm = ctx.configForms.get('agent-team');
       const t = ctx.locale.bind(ns);
       for (const [name, key] of [['plugins.bundle.config', pkg], ['plugins.row.config', pkg + '#' + id]]) {
         ctx.slots.inject(name, () => ctx.slots.register({
-          name, key, locale: ns, priority: 30, inject: () => ({ form, t }),
+          name, key, locale: ns, priority: 30, inject: () => ({ form, teamForm, t }),
         }, Card));
       }
     }
