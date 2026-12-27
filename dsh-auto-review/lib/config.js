@@ -2,7 +2,7 @@
  * 插件配置 schema 与读取归一。
  *
  * 所有字段均声明为 volatile：用户在图形化设置页保存后立刻生效，无需重启 DSH。
- * 审查模型默认留空（跟随当前会话正在使用的主模型）；默认权限模式开关默认开启，
+ * 模型由 DSH 的 auxiliary-model-auto-review 解析。默认权限模式开关默认开启，
  * 仅在内置自动审查（auto）可用时对新建主会话生效。
  */
 
@@ -18,9 +18,6 @@ export const ON_BLOCK_DENY = 'deny';
 
 export const Config = z.object({
   defaultAutoReview: z.boolean().default(true).description('新建会话默认使用自动审查模式').volatile(),
-  provider: z.string().default('').description('独立审查模型所属提供商；留空跟随当前会话主模型').volatile(),
-  model: z.string().default('').description('独立审查模型 ID；留空跟随当前会话主模型').volatile(),
-  reasoningEffort: z.string().default('').description('审查模型思考强度；留空跟随目标模型默认设置').volatile(),
   scope: z.string().default(SCOPE_ALL).description('审查范围：all（全部工具调用）或 sensitive（仅敏感操作）').volatile(),
   reviewInternet: z.boolean().default(true).description('仅敏感操作模式下是否审查联网访问').volatile(),
   reviewMcp: z.boolean().default(true).description('仅敏感操作模式下是否审查 MCP 调用').volatile(),
@@ -53,9 +50,6 @@ export function readVolatile(entry, fallback) {
  * @param {Record<string, unknown>} config
  */
 export function readSettings(config = {}) {
-  const provider = String(readVolatile(config.provider, '') ?? '').trim();
-  const model = String(readVolatile(config.model, '') ?? '').trim();
-  const reasoningEffort = String(readVolatile(config.reasoningEffort, '') ?? '').trim();
   const rawScope = String(readVolatile(config.scope, SCOPE_ALL) ?? SCOPE_ALL).trim().toLowerCase();
   const scope = rawScope === SCOPE_SENSITIVE ? SCOPE_SENSITIVE : SCOPE_ALL;
   const rawOnBlock = String(readVolatile(config.onBlock, ON_BLOCK_DENY) ?? ON_BLOCK_DENY).trim().toLowerCase();
@@ -65,9 +59,6 @@ export function readSettings(config = {}) {
   const reviewRetries = normalizeReviewRetries(readVolatile(config.reviewRetries, DEFAULT_RETRIES));
   return {
     defaultAutoReview: readVolatile(config.defaultAutoReview, true) !== false,
-    provider,
-    model,
-    reasoningEffort,
     scope,
     reviewInternet: readVolatile(config.reviewInternet, true) !== false,
     reviewMcp: readVolatile(config.reviewMcp, true) !== false,

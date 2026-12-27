@@ -25,15 +25,6 @@ class MockLlm extends Service {
     this.received = [];
   }
 
-  async resolveModelInfo(provider, model) {
-    return {
-      provider,
-      id: model,
-      name: model,
-      reasoning: { efforts: [{ id: 'low', name: 'Low' }] },
-    };
-  }
-
   stream(options) {
     return this.ctx.waterfall(this, 'llm/stream', options, async function* () {
       this.received.push(options);
@@ -100,10 +91,11 @@ test('完整插件集成：真实 Cordis 中同时验证自动表单关闭、默
   await root.serial('agent/created', { agent: { id: 's-new', session }, source: 'startup' });
   assert.equal(session.preset, 'auto');
 
-  // 2. 自动审查请求被改写到指定模型并附加中文原因策略
+  // 2. 即使升级前保存过独立模型，也保留 DSH 的辅助模型和思考强度。
   const reviewOptions = Object.freeze({
     provider: 'deepseek-account',
-    model: 'deepseek-reasoner',
+    model: 'deepseek-flash',
+    reasoningEffort: 'off',
     system: 'REVIEW_POLICY\nCheck tool.',
     messages: [{ role: 'user', content: [{ type: 'text', text: 'ENVIRONMENT\n{"cwd":"/repo"}' }] }],
     purpose: 'auto-review',
@@ -112,9 +104,9 @@ test('完整插件集成：真实 Cordis 中同时验证自动表单关闭、默
   for await (const chunk of llmSvc.stream(reviewOptions)) chunks.push(chunk);
   assert.equal(chunks.at(-1).reason.kind, 'stop');
   assert.equal(llmSvc.received.length, 1);
-  assert.equal(llmSvc.received[0].provider, 'openrouter');
-  assert.equal(llmSvc.received[0].model, 'fast-reviewer');
-  assert.equal(llmSvc.received[0].reasoningEffort, 'low');
+  assert.equal(llmSvc.received[0].provider, 'deepseek-account');
+  assert.equal(llmSvc.received[0].model, 'deepseek-flash');
+  assert.equal(llmSvc.received[0].reasoningEffort, 'off');
   assert.match(llmSvc.received[0].system, /REVIEW_ADDENDUM_ZH/);
 
   // 3. 普通对话请求原样放行

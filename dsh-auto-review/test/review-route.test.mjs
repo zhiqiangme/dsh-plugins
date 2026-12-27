@@ -81,7 +81,7 @@ test('withChineseReasonPolicy 幂等追加简体中文拒绝原因约束', () =>
   assert.equal(withChineseReasonPolicy('Other system prompt'), 'Other system prompt');
 });
 
-test('未配置独立模型时跟随主模型；改写后不会对冻结对象变异，且重入不会死循环', async () => {
+test('保持宿主选定的审查模型；改写后不会对冻结对象变异，且重入不会死循环', async () => {
   const dispatched = [];
   const records = [];
   const options = frozenReviewOptions();
@@ -112,55 +112,48 @@ test('未配置独立模型时跟随主模型；改写后不会对冻结对象�
   assert.ok(dispatched[0].system.includes(REASON_POLICY_MARKER));
   assert.equal(records.length, 1);
   assert.equal(records[0].outcome, 'allow');
-  assert.equal(records[0].customModel, false);
 });
 
-test('指定独立模型与思考强度：支持时保留，不支持时自动省略并记日志', async () => {
+test('审查与重试沿用 DSH 解析的模型和思考强度，忽略旧路由并记录实际选择', async () => {
   const dispatched = [];
-  const warnings = [];
-  const options = frozenReviewOptions();
-
-  const streamSupported = routeReview(
-    options,
-    { provider: 'openrouter', model: 'fast-guard', reasoningEffort: 'low', scope: 'all', chineseReason: false, reviewTimeoutMs: 0 },
-    {
-      dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); },
-      resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }),
-      logger: { warn: (msg) => warnings.push(msg) },
+  const records = [];
+  const native = { provider: 'magpie', model: 'review/flash', reasoningEffort: 'off' };
+  const legacy = { provider: 'legacy', model: 'old-reviewer', reasoningEffort: 'low' };
+  await collect(routeReview(frozenReviewOptions(native), legacy, {
+    dispatch(req) {
+      dispatched.push(req);
+      return decisionChunks(dispatched.length === 1 ? 'invalid' : '{"risk":"low","decision":"allow"}');
     },
-  );
-  await collect(streamSupported);
-  assert.equal(dispatched[0].provider, 'openrouter');
-  assert.equal(dispatched[0].model, 'fast-guard');
-  assert.equal(dispatched[0].reasoningEffort, 'low');
-  assert.equal(warnings.length, 0);
-
-  const streamUnsupported = routeReview(
-    options,
-    { provider: 'openrouter', model: 'plain-chat', reasoningEffort: 'low', scope: 'all', chineseReason: false, reviewTimeoutMs: 0 },
-    {
-      dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); },
-      resolveModelInfo: async () => ({ provider: 'openrouter', id: 'plain-chat', name: 'Plain' }),
-      logger: { warn: (msg) => warnings.push(msg) },
-    },
-  );
-  await collect(streamUnsupported);
-  assert.equal(dispatched[1].provider, 'openrouter');
-  assert.equal(dispatched[1].model, 'plain-chat');
-  assert.equal('reasoningEffort' in dispatched[1], false);
-  assert.equal(warnings.length, 1);
+    onRecord: (record) => records.push(record),
+  }));
+  assert.equal(dispatched.length, 2);
+  assert.equal(records.length, 1);
+  for (const { provider, model, reasoningEffort } of [...dispatched, ...records]) {
+    assert.deepEqual({ provider, model, reasoningEffort }, native);
+  }
 });
 
-test('只填 provider 或只填 model 视为半配置，安全回退到主模型', async () => {
-  const dispatched = [];
-  const stream = routeReview(
-    frozenReviewOptions(),
-    { provider: 'custom-only', model: '', scope: 'all', chineseReason: true, reviewTimeoutMs: 0 },
-    { dispatch: (req) => { dispatched.push(req); return decisionChunks('{"risk":"low","decision":"allow"}'); } },
-  );
-  await collect(stream);
-  assert.equal(dispatched[0].provider, 'deepseek-account');
-  assert.equal(dispatched[0].model, 'deepseek-reasoner');
+test('测试辅助模型时沿用 DSH 的思考等级校验，忽略不支持的继承等级', async () => {
+  const llm = {
+    stream: () => assert.fail('应使用准备后的流'),
+    async prepareCall(config, signal, configure) {
+      if (config.reasoningEffort === 'high') throw new Error('UNSUPPORTED_REASONING_EFFORT');
+      const info = { reasoning: { efforts: [{ id: 'low' }] } };
+      return {
+        config: configure ? configure(config, info) : config,
+        stream(req) {
+          assert.equal(routeReview(req, {}, {}), undefined);
+          return decisionChunks('{"risk":"low","decision":"allow"}');
+        },
+      };
+    },
+  };
+  const args = { llm, provider: 'p', model: 'm', reasoningEffort: 'high' };
+  assert.equal((await runTestReview(args)).reason, 'UNSUPPORTED_REASONING_EFFORT');
+  const fallback = await runTestReview({ ...args, inherited: true });
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.reasoningEffort, undefined);
+  assert.equal((await runTestReview({ ...args, inherited: true, reasoningEffort: 'low' })).reasoningEffort, 'low');
 });
 
 test('sensitive 范围过滤跳过项目内普通读取，直接产出合成 allow 流而不调模型', async () => {

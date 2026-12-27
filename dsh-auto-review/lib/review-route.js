@@ -1,14 +1,12 @@
 /**
- * 自动审查模型路由、中文拒绝原因策略、超时保护与干跑测试。
+ * 自动审查流处理、中文拒绝原因策略、超时保护与干跑测试。
  *
  * 识别与路由约定：
  *   - 自动审查请求在 DSH v0.2.3+ 携带 `purpose: 'auto-review'`，同时 `system` 以
  *     `REVIEW_POLICY\n` 开头；两者满足其一即命中。
- *   - 默认 provider / model 留空（或只填了一半）时保持跟随当前会话主模型。
+ *   - DSH 已在发起审查前解析任务的辅助模型与思考强度。每次重试都沿用同一份选择。
  *   - 原始 `options` 由宿主 `deepFreeze`，必须浅拷贝构造新对象并通过模块级 WeakSet
  *     防止重入 `ctx.llm.stream` 时发生无限递归。
- *   - 若配置了 `reasoningEffort`，在发出前校验目标模型能力（通过 `llm.resolveModelInfo`），
- *     不支持时自动省略并记录日志，避免因切换模型后残留旧思考强度导致审查失败。
  */
 
 import { DEFAULT_TIMEOUT_MS, normalizeReviewRetries } from './config.js';
@@ -236,28 +234,6 @@ function combineSignals(callerSignal, deadlineSignal) {
   return deadlineSignal;
 }
 
-/**
- * 校验目标模型是否支持所配置的 reasoningEffort。
- * 不支持或查询失败时省略该字段，避免因为切换模型后残留旧档位而导致审查直接报错。
- */
-async function resolveEffectiveReasoningEffort({ resolveModelInfo, provider, model, reasoningEffort, signal, logger }) {
-  if (!reasoningEffort) return undefined;
-  if (typeof resolveModelInfo !== 'function') return reasoningEffort;
-  try {
-    const info = await resolveModelInfo(provider, model, signal);
-    const efforts = info?.reasoning?.efforts;
-    if (Array.isArray(efforts) && efforts.some((effort) => effort?.id === reasoningEffort)) {
-      return reasoningEffort;
-    }
-    logger?.warn?.(
-      `[dsh-auto-review] 目标审查模型 ${provider}/${model} 不支持思考强度 "${reasoningEffort}"，已自动改用模型默认设置`,
-    );
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** 按宿主的块顺序校验结果。已闭合的块以 block-end 为准，避免将增量和完整文本重复拼接。 */
 function reviewResult(chunks) {
   const finish = chunks.at(-1);
@@ -306,7 +282,7 @@ function reviewResult(chunks) {
  *
  * @param {object} options
  * @param {object} settings readSettings() 返回的配置
- * @param {{ dispatch: (req: object) => AsyncIterable<object>, resolveModelInfo?: Function, logger?: object, onRecord?: Function }} deps
+ * @param {{ dispatch: (req: object) => AsyncIterable<object>, logger?: object, onRecord?: Function }} deps
  */
 export function routeReview(options, settings, deps) {
   if (rewrittenRequests.has(options)) {
@@ -321,7 +297,7 @@ export function routeReview(options, settings, deps) {
       at: new Date().toISOString(),
       provider: options.provider,
       model: options.model,
-      customModel: false,
+      ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
       elapsedMs: 0,
       outcome: 'skipped',
       reason: scopeResult.reason,
@@ -329,12 +305,7 @@ export function routeReview(options, settings, deps) {
     return allowDecisionStream();
   }
 
-  const configuredProvider = String(settings.provider ?? '').trim();
-  const configuredModel = String(settings.model ?? '').trim();
-  const useCustom = configuredProvider !== '' && configuredModel !== '';
-
-  const targetProvider = useCustom ? configuredProvider : options.provider;
-  const targetModel = useCustom ? configuredModel : options.model;
+  const { provider: targetProvider, model: targetModel, reasoningEffort } = options;
   if (typeof targetProvider !== 'string' || !targetProvider || typeof targetModel !== 'string' || !targetModel) {
     return undefined;
   }
@@ -346,38 +317,18 @@ export function routeReview(options, settings, deps) {
   const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
   const maxRetries = normalizeReviewRetries(settings.reviewRetries);
   const maxAttempts = maxRetries + 1;
-  const requestedEffort = useCustom ? String(settings.reasoningEffort ?? '').trim() : '';
 
-  const sameRoute = options.provider === targetProvider
-    && options.model === targetModel
-    && !requestedEffort;
-
-  // 即使跟随主模型且不限时，也要接管审查流。只重发模型请求，绝不重入工具执行链。
+  // 只重发审查流，不重入工具执行链，也不读取旧版插件的模型配置。
   return (async function* routedReviewStream() {
     const started = Date.now();
-    let effectiveEffort;
     async function* request(signal) {
-      effectiveEffort = requestedEffort
-        ? await resolveEffectiveReasoningEffort({
-          resolveModelInfo: deps.resolveModelInfo,
-          provider: targetProvider,
-          model: targetModel,
-          reasoningEffort: requestedEffort,
-          signal,
-          logger: deps.logger,
-        })
-        : undefined;
       signal?.throwIfAborted();
       const next = {
         ...options,
-        provider: targetProvider,
-        model: targetModel,
         ...(options.purpose === undefined ? { purpose: REVIEW_PURPOSE } : {}),
         ...(system === options.system ? {} : { system }),
         ...(signal === undefined ? {} : { signal }),
       };
-      if (effectiveEffort) next.reasoningEffort = effectiveEffort;
-      else if (!sameRoute) delete next.reasoningEffort;
       rewrittenRequests.add(next);
       yield* deps.dispatch(next);
     }
@@ -418,8 +369,7 @@ export function routeReview(options, settings, deps) {
         at: new Date().toISOString(),
         provider: targetProvider,
         model: targetModel,
-        ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
-        customModel: useCustom,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
         elapsedMs: Date.now() - started,
         ...result,
       });
@@ -438,9 +388,9 @@ export async function runTestReview({
   provider,
   model,
   reasoningEffort = '',
+  inherited = false,
   chineseReason = true,
   timeoutMs = 30_000,
-  logger,
 }) {
   if (!llm || typeof llm.stream !== 'function') {
     return { ok: false, reason: '宿主 LLM 服务当前不可用。' };
@@ -454,35 +404,39 @@ export async function runTestReview({
   const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 30_000;
   const started = Date.now();
   const deadline = new AbortController();
-  const effectiveEffort = reasoningEffort
-    ? await resolveEffectiveReasoningEffort({
-      resolveModelInfo: typeof llm.resolveModelInfo === 'function' ? llm.resolveModelInfo.bind(llm) : undefined,
+  let effectiveEffort;
+  async function* testStream() {
+    const config = {
       provider: targetProvider,
       model: targetModel,
-      reasoningEffort: String(reasoningEffort).trim(),
+      temperature: 0,
+      ...(reasoningEffort && !inherited ? { reasoningEffort } : {}),
+    };
+    // 与 DSH 一致，显式等级交由 prepareCall 校验，继承的等级仅在受支持时应用。
+    const configure = inherited && reasoningEffort
+      ? (controls, info) => info.reasoning?.efforts?.some((item) => item.id === reasoningEffort)
+        ? { ...controls, reasoningEffort } : controls
+      : undefined;
+    const prepared = await llm.prepareCall?.(config, deadline.signal, configure);
+    deadline.signal.throwIfAborted();
+    const request = {
+      ...(prepared?.config ?? config),
+      system: chineseReason ? withChineseReasonPolicy(TEST_REVIEW_POLICY) : TEST_REVIEW_POLICY,
+      messages: TEST_MESSAGES,
+      purpose: REVIEW_PURPOSE,
       signal: deadline.signal,
-      logger,
-    })
-    : undefined;
-
-  const request = {
-    provider: targetProvider,
-    model: targetModel,
-    system: chineseReason ? withChineseReasonPolicy(TEST_REVIEW_POLICY) : TEST_REVIEW_POLICY,
-    messages: TEST_MESSAGES,
-    temperature: 0,
-    purpose: REVIEW_PURPOSE,
-    signal: deadline.signal,
-    ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
-  };
-  // 标记为已改写，确保干跑测试直接送往目标模型而不被范围过滤跳过。
-  rewrittenRequests.add(request);
+    };
+    effectiveEffort = request.reasoningEffort;
+    // 干跑测试直接送往目标模型，不能被范围过滤跳过。
+    rewrittenRequests.add(request);
+    yield* (prepared ?? llm).stream(request);
+  }
 
   let text = '';
   let finish;
   try {
     const stream = withReviewDeadline(
-      llm.stream(request),
+      testStream(),
       effectiveTimeout,
       () => deadline.abort(new Error('dsh-auto-review: test timed out')),
     );

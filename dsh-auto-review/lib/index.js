@@ -1,6 +1,6 @@
 /**
  * dsh-auto-review —— 为 DSH 内置「自动审查」提供：
- *   1. 独立审查模型路由（默认跟随当前会话主模型，支持在图形化面板中指定提供商、模型与思考强度）；
+ *   1. 在插件面板读写 DSH 原生的自动审查辅助模型设置；
  *   2. 新建主会话默认自动切换为「自动审查（auto）」权限模式；
  *   3. 审查范围过滤（全部工具调用 / 仅敏感操作）、中文拒绝原因、超时保护与拒绝/失败弹窗询问。
  *
@@ -81,7 +81,7 @@ export function apply(ctx, config = {}) {
     logger,
   });
 
-  // 2. 在 llm/stream 层拦截自动审查请求，执行范围过滤、换模型/思考强度、中文原因策略与超时保护。
+  // 2. 在 llm/stream 层拦截自动审查请求，执行范围过滤、中文原因策略与超时保护。
   const attachLlm = (child, llm) => {
     child.effect(() => {
       llmService = llm;
@@ -90,9 +90,6 @@ export function apply(ctx, config = {}) {
         (options, next) => {
           const stream = routeReview(options, getSettings(), {
             dispatch: (request) => llm.stream(request),
-            resolveModelInfo: typeof llm?.resolveModelInfo === 'function'
-              ? llm.resolveModelInfo.bind(llm)
-              : undefined,
             logger,
             onRecord: (record) => {
               lastReview = record;

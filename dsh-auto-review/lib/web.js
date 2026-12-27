@@ -187,24 +187,16 @@ export function registerPanelRoutes(
             return;
           }
           const settings = getSettings();
-          const draftProvider = typeof body.value.provider === 'string' ? body.value.provider.trim() : undefined;
-          const draftModel = typeof body.value.model === 'string' ? body.value.model.trim() : undefined;
-          const hasDraftRoute = draftProvider !== undefined || draftModel !== undefined;
-
-          let provider = hasDraftRoute ? (draftProvider ?? '') : settings.provider;
-          let model = hasDraftRoute ? (draftModel ?? '') : settings.model;
-          let reasoningEffort = typeof body.value.reasoningEffort === 'string'
-            ? body.value.reasoningEffort.trim()
-            : settings.reasoningEffort;
-
-          // 未指定独立模型（跟随主模型）时，回落到宿主当前默认主模型进行测试。
-          if (!provider || !model) {
+          // 客户端按 DSH 目录预览解析模型草稿。只有跟随主模型时允许省略目标。
+          let provider = typeof body.value.provider === 'string' ? body.value.provider.trim() : '';
+          let model = typeof body.value.model === 'string' ? body.value.model.trim() : '';
+          if (!provider && !model) {
             const fallback = readDefaultModel(ctx);
             provider = fallback?.provider ?? '';
             model = fallback?.model ?? '';
-            reasoningEffort = '';
           }
-
+          const reasoningEffort = typeof body.value.reasoningEffort === 'string'
+            ? body.value.reasoningEffort.trim() : '';
           const chineseReason = typeof body.value.chineseReason === 'boolean'
             ? body.value.chineseReason
             : settings.chineseReason;
@@ -216,9 +208,9 @@ export function registerPanelRoutes(
             provider,
             model,
             reasoningEffort,
+            inherited: body.value.inherited === true,
             chineseReason,
             timeoutMs,
-            logger,
           });
           json(res, 200, result);
         }),

@@ -1,13 +1,14 @@
 # @zhiqiangme/dsh-auto-review
 
-为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）内置的「自动审查」（`@deepseek-ai/dsh-experimental-auto-review`）提供图形化配置面板、独立审查模型路由以及新会话默认开启自动审查。
+为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）内置的「自动审查」（`@deepseek-ai/dsh-experimental-auto-review`）提供图形化配置面板，直接读写 DSH 的自动审查辅助模型设置，并支持新会话默认开启自动审查。
 
 ## 功能概览
 
-1. **图形化切换自动审查模型**
-   - 默认留空：**跟随当前会话正在使用的主模型**（与 DSH 原生一致，不内置也不下载本地小模型）。
-   - 在 **设置 → 插件 → 自动审查增强** 中，直接从 DSH 当前已配置的提供商和模型列表里下拉指定审查模型；若目标模型支持思考强度（`reasoningEffort`），可单独调低思考档位以提速省费。
-   - 内置「测试审查模型」按钮：无需先保存，点一下即可验证连通性、耗时，以及输出是否通过 DSH 严格的 `parseDecision` JSON 协议校验。
+1. **设置自动审查的辅助模型**
+   - 打开 **插件 → 自动审查增强 → 模型与默认模式**。可跟随当前会话主模型（DSH 默认）、跟随 **设置 → 模型 → 默认辅助模型**，或指定已配置的提供商和模型。
+   - 保存后与 DSH 内置自动审查共用同一项设置。只影响自动审查，不会更改主模型、全局默认辅助模型或其他辅助任务。所选提供商会收到审查需要的会话内容和工具参数。
+   - 切换模型时清除旧的思考强度。跟随辅助模型时默认继承其强度，也可以为审查单独选择支持的等级。
+   - 点击「测试模型」可在保存前验证连通性、耗时和审查 JSON 格式。跟随当前会话主模型时，面板使用 DSH 默认主模型测试。系统无法预览自动选择结果时，先刷新模型列表。
 2. **新会话默认权限模式设为自动审查**
    - 开启「新建会话默认使用自动审查」（默认开启）后，每次新建主会话都会自动切到 `auto` 模式，不再需要先手动点选并确认风险提示。
    - 仅作用于真正新建的空白主会话：不改动恢复的历史会话（`resume`）、Fork 会话、侧边对话与子代理（父会话为 `auto` 时 DSH 原生会自动将 `auto + never` 继承给子代理）。
@@ -30,7 +31,7 @@
 dsh plugin --profile desktop add @zhiqiangme/dsh-auto-review
 ```
 
-重新打开 DSH 后，在 **设置 → 插件 → 自动审查增强** 即可看到图形化设置卡片。请确认内置的 **自动审查（`@deepseek-ai/dsh-experimental-auto-review`）** 处于启用状态。
+重新打开 DSH 后，在 **插件 → 自动审查增强** 即可看到图形化设置卡片。请确认内置的 **自动审查（`@deepseek-ai/dsh-experimental-auto-review`）** 处于启用状态。
 
 ### 从源码安装
 
@@ -42,13 +43,15 @@ dsh plugin --profile desktop add @zhiqiangme/dsh-auto-review
 
 ## 配置项说明
 
-所有配置都通过图形化面板直接写入 DSH 原生配置（`cordis.patch.yml`），保存后**即时生效，无需重启 DSH**：
+模型和思考强度保存在 DSH 原生的 `auxiliary-model-auto-review` 配置行。审查策略和新会话默认权限保存在 `dsh-auto-review` 行，修改策略不会重写模型。两项分别保存，后续请求使用新配置。
+
+**升级提示** 旧版插件的 `provider`、`model` 和 `reasoningEffort` 不再生效，也不会自动覆盖 DSH 的选择。需要沿用旧模型时，请在面板重新选择并保存一次。若宿主未提供自动审查辅助模型配置行，面板仍可设置新会话默认权限与审查策略，模型由宿主决定。
+
+下表列出插件自身的配置项。
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `defaultAutoReview` | `true` | 新建主会话自动切换为「自动审查（auto）」模式 |
-| `provider` / `model` | `""` | 独立审查模型的提供商与模型 ID；任一留空时跟随主模型 |
-| `reasoningEffort` | `""` | 审查模型的思考强度；留空跟随目标模型默认设置 |
 | `scope` | `"all"` | `all`（所有工具调用）或 `sensitive`（仅敏感操作） |
 | `reviewInternet` | `true` | 仅敏感操作下是否审查联网工具（`web_search` / `web_fetch` / `research` / `plugin_market`） |
 | `reviewMcp` | `true` | 仅敏感操作下是否审查 `mcp__*` 与 MCP 资源读取 |

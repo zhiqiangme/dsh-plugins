@@ -90,6 +90,7 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
   assert.equal(exports.name, 'dsh-auto-review-client');
   assert.deepEqual(exports.inject, ['slots', 'locale', 'remote', 'configForms']);
 
+  const forms = [];
   const registeredSlots = [];
   const registeredLocales = [];
   const fakeCtx = {
@@ -106,7 +107,10 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
       bind: () => (key) => key,
     },
     configForms: {
-      get: () => ({ subscribe: () => () => {}, getSnapshot: () => ({}) }),
+      get(id) {
+        forms.push(id);
+        return { subscribe: () => () => {}, getSnapshot: () => ({}) };
+      },
     },
     remote: { $on: () => () => {} },
     slots: {
@@ -115,6 +119,7 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
     },
   };
   exports.apply(fakeCtx);
+  assert.deepEqual(forms, ['dsh-auto-review', 'auxiliary-model-auto-review', 'auxiliary-model']);
 
   assert.deepEqual(
     registeredSlots.map((item) => [item.name, item.key]),
@@ -143,12 +148,34 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
   });
   assert.deepEqual(exports.parseRouteKey(''), { provider: '', model: '' });
 
-  // 半配置自动归零为跟随主模型
-  assert.equal(exports.normalizeDraft({ provider: 'only-provider', model: '' }).provider, '');
-  assert.equal(exports.normalizeDraft({ provider: 'p', model: 'm', reasoningEffort: 'low' }).reasoningEffort, 'low');
+  const legacy = { provider: 'old', model: 'old', reasoningEffort: 'low' };
+  for (const key of Object.keys(legacy)) {
+    assert.equal(key in exports.normalizeDraft(legacy), false);
+    assert.equal(key in readSettings(legacy), false);
+    assert.equal(exports.buildSaveOps(legacy).some((op) => op.path[0] === key), false);
+  }
   assert.equal('createPluginUpdater' in exports, false);
   assert.equal('connectPluginManager' in exports, false);
   assert.equal('pinnedInstallSpec' in exports, false);
+});
+
+test('辅助模型配置遵循系统行格式，自动选择失败时不回退到其他提供商', () => {
+  const { reviewPreference, buildModelOps, previewAuxiliary } = loadClientBundle().exports;
+  const primary = { provider: 'main', model: 'main' };
+  const fixed = { provider: 'proxy', model: 'fast' };
+  assert.deepEqual(reviewPreference({}), { model: 'primary', reasoningEffort: '' });
+  for (const model of ['auxiliary', 'primary', fixed]) {
+    assert.deepEqual(buildModelOps(reviewPreference({ model })), [
+      { op: 'set', path: ['model'], value: model },
+      { op: 'unset', path: ['reasoningEffort'] },
+    ]);
+    assert.deepEqual(buildModelOps(reviewPreference({ model, reasoningEffort: 'off' }))[1],
+      { op: 'set', path: ['reasoningEffort'], value: 'off' });
+  }
+  assert.deepEqual(previewAuxiliary({ model: fixed }, {}, primary), fixed);
+  assert.deepEqual(previewAuxiliary({}, { auxiliaryAutomatic: fixed }, primary), fixed);
+  assert.deepEqual(previewAuxiliary({ model: 'automatic' }, { auxiliaryAutomatic: 'primary' }, primary), primary);
+  assert.equal(previewAuxiliary({}, { auxiliaryAutomatic: null }, primary), null);
 });
 
 test('自定义模型选择器搜索、分组归一化与无原生 <select> 约束', () => {
@@ -206,7 +233,8 @@ test('自定义模型选择器搜索、分组归一化与无原生 <select> 约�
   assert.equal(allItems.items[0].kind, 'follow');
   assert.equal(allItems.items[0].value, '');
   assert.equal(allItems.items[allItems.items.length - 1].kind, 'unlisted');
-  assert.equal(allItems.items.length, 6);
+  assert.equal(allItems.items[1].value, 'auxiliary');
+  assert.equal(allItems.items.length, 7);
 
   // 搜索特定模型时隐藏不匹配的跟随主模型项与未列出项
   const searched = exports.buildPickerItems({
@@ -221,7 +249,7 @@ test('自定义模型选择器搜索、分组归一化与无原生 <select> 约�
   assert.equal(searched.items[0].model.id, 'kimi-k3.1-pro');
 });
 
-test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () => {
+test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', async () => {
   const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
   let registration;
   const windowObj = {
@@ -240,12 +268,16 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
     addEventListener() {},
     removeEventListener() {},
   };
+  const testRequests = [];
   // eslint-disable-next-line no-new-func
   new Function('window', 'document', 'console', 'fetch', source)(
     windowObj,
     documentObj,
     console,
-    async () => new Response(JSON.stringify({ ok: true })),
+    async (path, init) => {
+      if (path.endsWith('/test')) testRequests.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true }));
+    },
   );
 
   // 最小 React 桩：按组件实例维护独立 state 槽位，支持递归渲染子组件与触发点击事件。
@@ -321,9 +353,9 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
     revision: 1,
     value: {
       defaultAutoReview: true,
-      provider: 'magpie',
-      model: 'group/model-free',
-      reasoningEffort: 'low',
+      provider: 'old',
+      model: 'legacy-reviewer',
+      reasoningEffort: 'off',
       scope: 'sensitive',
       reviewInternet: true,
       reviewMcp: false,
@@ -361,8 +393,30 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
       },
     ],
   };
+  const writes = [];
+  const modelState = {
+    status: 'ready', writable: true, revision: 7,
+    value: { model: { provider: 'magpie', model: 'group/model-free' }, reasoningEffort: 'low' },
+  };
+  const sharedState = {
+    status: 'ready', value: { model: { provider: 'magpie', model: 'kimi-k3.1-pro' }, reasoningEffort: 'off' },
+  };
   const api = {
-    form: { subscribe: () => () => {}, getSnapshot: () => formState, mutate: async () => true },
+    form: {
+      getSnapshot: () => formState,
+      async mutate(ops) { writes.push({ kind: 'policy', ops }); return true; },
+    },
+    modelForm: {
+      getSnapshot: () => modelState,
+      async mutate(ops, revision) {
+        writes.push({ kind: 'model', ops, revision });
+        if (modelState.revision !== revision) return false;
+        modelState.revision++;
+        modelState.value = { model: ops[0].value, reasoningEffort: ops[1].value };
+        return true;
+      },
+    },
+    sharedForm: { getSnapshot: () => sharedState },
     catalog: { subscribe: () => () => {}, getSnapshot: () => catalogState, load: async () => catalogState },
   };
   const t = (key) => key;
@@ -407,19 +461,60 @@ test('卡片、ModelPicker 与 SegmentedChoice 渲染与交互烟雾测试', () 
   const searchInput = findAll(openTree, (n) => n.type === 'input' && n.props?.type === 'text')[0];
   assert.ok(searchInput, '超过 4 个模型时弹层应显示搜索输入框');
   const options = findAll(listbox, (n) => n.props?.role === 'option');
-  assert.equal(options.length, 6, '应包含 1 个跟随主模型项 + 5 个目录模型项');
+  assert.equal(options.length, 7, '应包含主模型、默认辅助模型和 5 个目录模型项');
 
-  // 点击「跟随主模型」项，应回写 draft.provider/model 为空并关闭弹层
+  // 点击「跟随主模型」仅修改任务草稿，关闭弹层。
   options[0].props.onClick();
   const afterSelect = renderTree(fakeReact.createElement(exports.AutoReviewCard, { t, api }));
   assert.equal(findAll(afterSelect, (n) => n.props?.role === 'listbox').length, 0);
-  assert.equal(cardSlots[1].provider, '');
-  assert.equal(cardSlots[1].model, '');
+  assert.equal(cardSlots[2].value.model, 'primary');
   assert.equal(findAll(afterSelect, (n) => n.children?.includes('reload')).length, 1);
 
   const render = () => renderTree(fakeReact.createElement(exports.AutoReviewCard, { t, api }));
   const byId = (id) => findAll(render(), (n) => n.props?.id === id)[0];
   const byText = (text) => findAll(render(), (n) => n.children?.includes(text))[0];
+  await byText('save').props.onClick();
+  assert.deepEqual(writes, [{ kind: 'model', revision: 7, ops: [
+    { op: 'set', path: ['model'], value: 'primary' },
+    { op: 'unset', path: ['reasoningEffort'] },
+  ] }]);
+  const select = (index) => {
+    byId('dsm-ar-model').props.onClick();
+    findAll(render(), (n) => n.props?.role === 'option')[index].props.onClick();
+  };
+  select(1);
+  assert.equal(byId('dsm-ar-model').props.title, 'magpie / kimi-k3.1-pro');
+  await byText('testBtn').props.onClick();
+  assert.deepEqual(testRequests, [{
+    provider: 'magpie', model: 'kimi-k3.1-pro', reasoningEffort: 'off', inherited: true,
+    chineseReason: true, timeoutMs: 60000,
+  }]);
+  sharedState.value = { model: 'automatic' };
+  assert.equal(byText('testBtn').props.disabled, true);
+  catalogState.auxiliaryAutomatic = { provider: 'magpie', model: 'kimi-k3.1-pro' };
+  assert.equal(byText('testBtn').props.disabled, false);
+  await byText('save').props.onClick();
+  assert.equal(writes[1].ops[0].value, 'auxiliary');
+  assert.equal(writes[1].revision, 8);
+  select(2);
+  // 系统设置同时修改了任务行，保留原草稿版本，不能覆盖其他页面的选择。
+  modelState.revision++;
+  await byText('save').props.onClick();
+  assert.equal(writes[2].revision, 9);
+  assert.ok(byText('saveConflict'));
+  byText('reload').props.onClick();
+  assert.equal(byId('dsm-ar-model').props.title, 'magpie / kimi-k3.1-pro');
+  select(2);
+  await byText('save').props.onClick();
+  assert.deepEqual(writes[3].ops[0].value, { provider: 'deepseek-account', model: 'deepseek-v4.1-flash' });
+  modelState.status = 'unavailable';
+  assert.ok(byText('modelUnavailable'));
+  assert.equal(byId('dsm-ar-model'), undefined);
+  byId('dsm-ar-default-auto').props.onChange({ target: { checked: false } });
+  await byText('save').props.onClick();
+  assert.equal(writes.length, 5);
+  assert.equal(writes[4].kind, 'policy');
+  assert.equal(writes[4].ops.find((op) => op.path[0] === 'defaultAutoReview').value, false);
   byText('tabPolicy').props.onClick();
   const scope = (value) => findAll(byId('dsm-ar-scope'), (n) => n.props?.value === value)[0].props.onChange();
   scope('all');
@@ -478,6 +573,22 @@ test('真实 Cordis：模型目录优先接入 remote.models.catalog，旧宿主
       this.owner = ctx;
     }
     $on() { return () => {}; }
+  }
+
+  // 0.4 由 remote:models 通知就绪，返回 DSH 已解析的自动选择预览。
+  {
+    const catalog = exports.createModelCatalog();
+    const target = { provider: 'p', model: 'm' };
+    exports.connectModelCatalog({
+      inject([name], bind) {
+        if (name === 'remote:models') bind({
+          remote: { models: { catalog: async () => ({ ok: true, value: { auxiliaryAutomatic: target } }) } },
+          effect(fn) { fn(); },
+        });
+      },
+    }, catalog);
+    await catalog.load();
+    assert.deepEqual(catalog.getSnapshot().auxiliaryAutomatic, target);
   }
 
   // 场景 1：DSH v0.2.3+ 挂载 remote.models（即使晚于插件挂载）

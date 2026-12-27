@@ -3,9 +3,8 @@
  *
  * 采用与本仓库其他插件一致的无构建链手写 bundle 方案：
  *   - 挂载到 `plugins.bundle.config`（key = 包名）与 `plugins.row.config`（key = 包名#行 id）；
- *   - 配置通过 DSH 原生 `configForms.get('dsh-auto-review')` 读写并即时热更新，不另建配置文件；
- *   - 模型列表通过动态 `ctx.inject(['remote.models'])` 调用 `remote.models.catalog()` 获取，
- *     并在旧宿主自动降级兼容 `remote.session.modelCatalog()`；
+ *   - 审查策略和 DSH 的自动审查辅助模型分属不同配置行，分别订阅、按各自的版本保存；
+ *   - 模型列表与自动选择预览来自 remote.models.catalog()；
  *   - 宿主状态与一键模型协议测试走同源 `ctx.webServer` 路由。
  */
 
@@ -34,6 +33,7 @@ window.__ModuleLoader__.load({
 
     const PACKAGE_NAME = '@zhiqiangme/dsh-auto-review';
     const ENTRY_ID = 'dsh-auto-review';
+    const REVIEW_MODEL_ID = 'auxiliary-model-auto-review';
     const STATUS_PATH = '/plugins/dsh-auto-review/status';
     const TEST_PATH = '/plugins/dsh-auto-review/test';
 
@@ -46,9 +46,6 @@ window.__ModuleLoader__.load({
 
     const DEFAULTS = Object.freeze({
       defaultAutoReview: true,
-      provider: '',
-      model: '',
-      reasoningEffort: '',
       scope: 'all',
       reviewInternet: true,
       reviewMcp: true,
@@ -274,7 +271,7 @@ window.__ModuleLoader__.load({
       showReviewDetails: '查看指令和参数',
       hideReviewDetails: '收起指令和参数',
       title: '自动审查增强',
-      summary: '图形化配置自动审查模型，并将新会话默认模式设为自动审查。',
+      summary: '设置 DSH 自动审查的辅助模型和新会话默认权限。',
       tabModel: '模型与默认模式',
       tabPolicy: '审查策略与拦截',
       chipAutoReady: '内置审查已就绪',
@@ -286,7 +283,7 @@ window.__ModuleLoader__.load({
       modelLabel: '审查模型',
       followMain: '跟随当前会话主模型（默认）',
       followMainShort: '跟随当前会话主模型',
-      followMainCaption: '当前主模型：{model}',
+      followMainCaption: '默认主模型：{model}',
       followMainWithDefault: '跟随当前会话主模型（默认；当前主模型：{model}）',
       badgeDefault: '默认',
       badgeUnlisted: '不在当前列表',
@@ -295,7 +292,12 @@ window.__ModuleLoader__.load({
       modelSearchEmpty: '未找到匹配的模型',
       providerAccount: 'DeepSeek 账号',
       unlistedModel: '{provider} / {model}（不在当前模型列表）',
-      modelHint: '仅用于审查工具调用，不影响主对话和子代理。',
+      modelHint: '与 DSH 内置自动审查共用此设置。审查时会向所选模型发送会话内容和工具参数。其他辅助任务不受影响。',
+      followAuxiliary: '跟随默认辅助模型',
+      auxiliaryUnknown: '暂时无法确定默认辅助模型，请刷新模型列表后再测试。',
+      modelUnavailable: '当前 DSH 未提供自动审查的辅助模型设置。仍可设置新会话默认权限和审查策略。',
+      modelSavedOnly: '审查模型已保存，插件设置未保存。{reason}',
+      inheritedEffort: '继承辅助模型',
       effortLabel: '思考强度',
       effortDefault: '跟随目标模型默认',
       effortDefaultShort: '模型默认',
@@ -369,7 +371,7 @@ window.__ModuleLoader__.load({
       showReviewDetails: 'Show command and arguments',
       hideReviewDetails: 'Hide command and arguments',
       title: 'Auto Review Enhanced',
-      summary: 'Pick a dedicated Auto review model and set Auto review as the default mode for new sessions.',
+      summary: 'Configure the DSH Auto review model and default permissions for new sessions.',
       tabModel: 'Model & defaults',
       tabPolicy: 'Policy & blocking',
       chipAutoReady: 'Auto review ready',
@@ -381,7 +383,7 @@ window.__ModuleLoader__.load({
       modelLabel: 'Reviewer model',
       followMain: 'Follow current session main model (default)',
       followMainShort: 'Follow session main model',
-      followMainCaption: 'Current main: {model}',
+      followMainCaption: 'Default main model: {model}',
       followMainWithDefault: 'Follow session main model (default; current: {model})',
       badgeDefault: 'Default',
       badgeUnlisted: 'Not in catalog',
@@ -390,7 +392,12 @@ window.__ModuleLoader__.load({
       modelSearchEmpty: 'No matching models',
       providerAccount: 'DeepSeek account',
       unlistedModel: '{provider} / {model} (not in current catalog)',
-      modelHint: 'Follows the main model by default. Your selection only affects reviews.',
+      modelHint: 'Shared with DSH Auto review. The selected model receives session content and tool arguments. Other auxiliary tasks are unaffected.',
+      followAuxiliary: 'Use default auxiliary model',
+      auxiliaryUnknown: 'Cannot resolve the auxiliary model. Refresh the model list before testing.',
+      modelUnavailable: 'DSH does not expose Auto review model settings. Session defaults and review policy are still available.',
+      modelSavedOnly: 'Reviewer model saved. Plugin settings were not saved. {reason}',
+      inheritedEffort: 'Inherit auxiliary effort',
       effortLabel: 'Reasoning effort',
       effortDefault: 'Model default',
       effortDefaultShort: 'Default',
@@ -562,17 +569,11 @@ window.__ModuleLoader__.load({
     /** 把原始配置快照归一化成稳定结构，便于脏态比较与保存。 */
     function normalizeDraft(value) {
       const source = value && typeof value === 'object' ? value : {};
-      const provider = String(source.provider ?? '').trim();
-      const model = String(source.model ?? '').trim();
-      const hasRoute = provider !== '' && model !== '';
       const rawScope = String(source.scope ?? DEFAULTS.scope).trim().toLowerCase();
       const rawOnBlock = String(source.onBlock ?? DEFAULTS.onBlock).trim().toLowerCase();
       const rawTimeout = Number(source.reviewTimeoutMs ?? DEFAULTS.reviewTimeoutMs);
       return {
         defaultAutoReview: source.defaultAutoReview !== false,
-        provider: hasRoute ? provider : '',
-        model: hasRoute ? model : '',
-        reasoningEffort: hasRoute ? String(source.reasoningEffort ?? '').trim() : '',
         scope: rawScope === 'sensitive' ? 'sensitive' : 'all',
         reviewInternet: source.reviewInternet !== false,
         reviewMcp: source.reviewMcp !== false,
@@ -613,6 +614,34 @@ window.__ModuleLoader__.load({
         path: [field],
         value: normalized[field],
       }));
+    }
+
+    // 自动审查在 DSH 中默认使用 primary。省略思考强度才会继承原生策略，空字符串不是有效等级。
+    function reviewPreference(value) {
+      const model = value?.model;
+      return {
+        model: model?.provider && model?.model
+          ? { provider: model.provider, model: model.model }
+          : model === 'auxiliary' ? 'auxiliary' : 'primary',
+        reasoningEffort: value?.reasoningEffort || '',
+      };
+    }
+
+    function buildModelOps({ model, reasoningEffort }) {
+      return [
+        { op: 'set', path: ['model'], value: model },
+        reasoningEffort
+          ? { op: 'set', path: ['reasoningEffort'], value: reasoningEffort }
+          : { op: 'unset', path: ['reasoningEffort'] },
+      ];
+    }
+
+    // 仅用于预览和未保存的模型测试。实际会话由 DSH 自行解析，自动选择失败时不能把测试发给其他模型。
+    function previewAuxiliary(shared, catalog, primary) {
+      if (!shared) return null;
+      const selected = shared.model ?? 'automatic';
+      const target = selected === 'automatic' ? catalog.auxiliaryAutomatic : selected;
+      return target === 'primary' ? primary : target ?? null;
     }
 
     function sameDraft(left, right) {
@@ -668,13 +697,15 @@ window.__ModuleLoader__.load({
       return filtered;
     }
 
-    function buildPickerItems({ groups, query, followKeywords, unlisted }) {
+    function buildPickerItems({ groups, query, followKeywords, auxiliaryKeywords, unlisted }) {
       const items = [];
       const normalizedQuery = String(query ?? '').trim();
       const showFollow = !normalizedQuery || matchesSearchTokens(normalizedQuery, followKeywords ?? []);
       if (showFollow) {
         items.push({ kind: 'follow', key: '__follow__', value: '' });
       }
+      const showAuxiliary = !normalizedQuery || matchesSearchTokens(normalizedQuery, auxiliaryKeywords ?? []);
+      if (showAuxiliary) items.push({ kind: 'auxiliary', key: '__auxiliary__', value: 'auxiliary' });
       const filteredGroups = filterModelGroups(groups, normalizedQuery);
       for (const group of filteredGroups) {
         for (const model of group.models) {
@@ -700,7 +731,7 @@ window.__ModuleLoader__.load({
           modelId: unlisted.model,
         });
       }
-      return { showFollow, filteredGroups, showUnlisted, items };
+      return { showFollow, showAuxiliary, filteredGroups, showUnlisted, items };
     }
 
     // ---------- 模型目录（优先 remote.models.catalog，兼容旧宿主 remote.session.modelCatalog） ----------
@@ -741,11 +772,12 @@ window.__ModuleLoader__.load({
             groups,
             failures,
             defaultModel: catalog?.default ?? null,
+            auxiliaryAutomatic: catalog?.auxiliaryAutomatic ?? null,
             error: null,
           });
         } catch (error) {
           if (disposed || request !== generation) return snapshot;
-          publish({ status: 'error', error: errorText(error) });
+          publish({ status: 'error', auxiliaryAutomatic: null, error: errorText(error) });
         }
         return snapshot;
       };
@@ -773,11 +805,14 @@ window.__ModuleLoader__.load({
     }
 
     function connectModelCatalog(ctx, catalog) {
-      ctx.inject(['remote.models'], (scoped) => {
+      // 0.4 通过 remote:models 发布就绪信号，调用仍走 remote.models。
+      const bindModels = (scoped) => {
         const service = scoped.remote.models;
         catalog.connectModels(service);
         scoped.effect(() => () => catalog.connectModels(undefined));
-      });
+      };
+      ctx.inject(['remote:models'], bindModels);
+      ctx.inject(['remote.models'], bindModels);
       ctx.inject(['remote.session'], (scoped) => {
         const service = scoped.remote.session;
         catalog.connectSession(service);
@@ -860,7 +895,7 @@ window.__ModuleLoader__.load({
 
     function ModelPicker({
       id, label, groups, selectedRouteKey, selectedModelMeta, selectedGroupName,
-      defaultModelLabel, unlisted, disabled, visible, onSelect, t,
+      defaultModelLabel, auxiliaryLabel, unlisted, disabled, visible, onSelect, t,
     }) {
       const [open, setOpen] = useState(false);
       const [query, setQuery] = useState('');
@@ -889,16 +924,21 @@ window.__ModuleLoader__.load({
         [t, defaultModelLabel],
       );
 
+      const auxiliaryKeywords = useMemo(
+        () => [t('followAuxiliary'), 'auxiliary', auxiliaryLabel],
+        [t, auxiliaryLabel],
+      );
       const {
-        showFollow, filteredGroups, showUnlisted, items,
+        showFollow, showAuxiliary, filteredGroups, showUnlisted, items,
       } = useMemo(
         () => buildPickerItems({
           groups,
           query: showSearch ? query : '',
           followKeywords,
+          auxiliaryKeywords,
           unlisted,
         }),
-        [groups, showSearch, query, followKeywords, unlisted],
+        [groups, showSearch, query, followKeywords, auxiliaryKeywords, unlisted],
       );
 
       const safeActiveIndex = items.length > 0
@@ -948,12 +988,12 @@ window.__ModuleLoader__.load({
       const openMenu = useCallback(() => {
         if (disabled) return;
         setQuery('');
-        const initial = buildPickerItems({ groups, query: '', followKeywords, unlisted }).items;
+        const initial = buildPickerItems({ groups, query: '', followKeywords, auxiliaryKeywords, unlisted }).items;
         const selectedIdx = initial.findIndex((item) => item.value === selectedRouteKey);
         setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0);
         updatePosition();
         setOpen(true);
-      }, [disabled, groups, followKeywords, unlisted, selectedRouteKey, updatePosition]);
+      }, [disabled, groups, followKeywords, auxiliaryKeywords, unlisted, selectedRouteKey, updatePosition]);
 
       useEffect(() => {
         if (open && (disabled || !visible)) setOpen(false);
@@ -1049,6 +1089,10 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsm-ar-picker-primary' }, t('followMainShort')),
           h('span', { className: 'dsm-ar-picker-tag' }, t('badgeDefault')),
           defaultModelLabel ? h('span', { className: 'dsm-ar-picker-sub' }, defaultModelLabel) : null);
+      } else if (selectedRouteKey === 'auxiliary') {
+        triggerContent = h('span', { className: 'dsm-ar-picker-value' },
+          h('span', { className: 'dsm-ar-picker-primary' }, t('followAuxiliary')),
+          auxiliaryLabel ? h('span', { className: 'dsm-ar-picker-sub' }, auxiliaryLabel) : null);
       } else if (unlisted) {
         triggerContent = h('span', { className: 'dsm-ar-picker-value' },
           h('span', { className: 'dsm-ar-picker-primary' }, `${unlisted.provider} / ${unlisted.model}`),
@@ -1097,7 +1141,16 @@ window.__ModuleLoader__.load({
         }));
       }
 
-      if (showFollow && (filteredGroups.length > 0 || showUnlisted)) {
+      if (showAuxiliary) {
+        listChildren.push(renderOptionRow({
+          key: '__auxiliary__',
+          value: 'auxiliary',
+          title: t('followAuxiliary'),
+          meta: auxiliaryLabel,
+        }));
+      }
+
+      if ((showFollow || showAuxiliary) && (filteredGroups.length > 0 || showUnlisted)) {
         listChildren.push(h('div', { key: '__sep__', className: 'dsm-ar-picker-sep', role: 'separator' }));
       }
 
@@ -1192,7 +1245,8 @@ window.__ModuleLoader__.load({
           'aria-controls': open ? menuId : undefined,
           className: 'dsm-ar-picker-trigger',
           'aria-label': label,
-          title: selectedRouteKey ? `${route.provider} / ${route.model}` : defaultModelLabel || t('followMainShort'),
+          title: selectedRouteKey === 'auxiliary' ? auxiliaryLabel || t('followAuxiliary')
+            : selectedRouteKey ? `${route.provider} / ${route.model}` : defaultModelLabel || t('followMainShort'),
           disabled,
           onClick: () => (open ? close(false) : openMenu()),
           onKeyDown: onTriggerKeyDown,
@@ -1230,18 +1284,22 @@ window.__ModuleLoader__.load({
       return Number.isSafeInteger(count) && count <= MAX_RETRIES ? count : null;
     }
 
+    function useSnapshot(store) {
+      return useSyncExternalStore(
+        (listener) => store.subscribe(listener),
+        () => store.getSnapshot(),
+      );
+    }
+
     function AutoReviewCard({ t, api, view }) {
-      const formSnapshot = useSyncExternalStore(
-        (listener) => api.form.subscribe(listener),
-        () => api.form.getSnapshot(),
-      );
-      const catalog = useSyncExternalStore(
-        (listener) => api.catalog.subscribe(listener),
-        () => api.catalog.getSnapshot(),
-      );
+      const formSnapshot = useSnapshot(api.form);
+      const modelSnapshot = useSnapshot(api.modelForm);
+      const shared = useSnapshot(api.sharedForm);
+      const catalog = useSnapshot(api.catalog);
 
       const [tab, setTab] = useState('model');
       const [draft, setDraft] = useState(null);
+      const [modelDraft, setModelDraft] = useState(null);
       const [dirty, setDirty] = useState(false);
       const [revision, setRevision] = useState();
       const [saving, setSaving] = useState(false);
@@ -1309,47 +1367,43 @@ window.__ModuleLoader__.load({
       };
 
       const normalizedGroups = normalizeModelGroups(catalog.groups, t('providerAccount'));
-      const selectedRouteKey = routeKeyOf(draft.provider, draft.model);
-      let selectedModelMeta;
-      let selectedGroupName = '';
-      const routeSet = new Set();
-      for (const group of normalizedGroups) {
-        for (const item of group.models) {
-          const key = routeKeyOf(group.id, item.id);
-          routeSet.add(key);
-          if (key === selectedRouteKey) {
-            selectedModelMeta = item;
-            selectedGroupName = group.name;
-          }
-        }
-      }
-      const unlisted = selectedRouteKey !== '' && !routeSet.has(selectedRouteKey)
-        ? { provider: draft.provider, model: draft.model }
-        : null;
-      const efforts = Array.isArray(selectedModelMeta?.reasoning?.efforts)
-        ? selectedModelMeta.reasoning.efforts
-        : [];
+      const modelReady = modelSnapshot.status === 'ready';
+      const modelDisabled = saving || !modelReady || !modelSnapshot.writable;
+      const savedModel = reviewPreference(modelSnapshot.value);
+      const preference = modelDraft?.value ?? savedModel;
+      const modelChanged = JSON.stringify(preference) !== JSON.stringify(savedModel);
+      const { model, reasoningEffort } = preference;
+      const defaultModel = catalog.defaultModel ?? hostStatus?.defaultModel;
+      const auxiliary = previewAuxiliary(shared.status === 'ready' ? shared.value : null, catalog, defaultModel);
+      const target = model === 'auxiliary' ? auxiliary : model === 'primary' ? defaultModel : model;
+      const selectedRouteKey = model === 'auxiliary' ? model : routeKeyOf(model.provider, model.model);
+      const group = normalizedGroups.find((item) => item.id === target?.provider);
+      const selectedModelMeta = group?.models.find((item) => item.id === target?.model);
+      const unlisted = typeof model === 'object' && !selectedModelMeta ? model : null;
+      const efforts = selectedModelMeta?.reasoning?.efforts ?? [];
+      const inherited = model === 'auxiliary' ? shared.value?.reasoningEffort : undefined;
+      const auxiliaryUnknown = model === 'auxiliary' && !auxiliary;
+
+      const editModel = (value) => {
+        setTestResult(null);
+        setSaveNotice(null);
+        // 从首次编辑起保留原版本，另一页面的即时保存不能被旧草稿覆盖。
+        setModelDraft(JSON.stringify(value) === JSON.stringify(savedModel)
+          ? null
+          : { revision: modelDraft?.revision ?? modelSnapshot.revision, value });
+      };
 
       const onModelSelect = (value) => {
-        setTestResult(null);
-        if (!value) {
-          edit({ provider: '', model: '', reasoningEffort: '' });
-          return;
-        }
-        const { provider, model } = parseRouteKey(value);
-        let nextModel;
-        for (const group of normalizedGroups) {
-          if (group.id !== provider) continue;
-          nextModel = group.models.find((item) => item.id === model);
-        }
-        const supportedEfforts = nextModel?.reasoning?.efforts ?? [];
-        const keepEffort = supportedEfforts.some((item) => item.id === draft.reasoningEffort)
-          ? draft.reasoningEffort
-          : '';
-        edit({ provider, model, reasoningEffort: keepEffort });
+        if (value === selectedRouteKey) return;
+        editModel({
+          model: !value ? 'primary' : value === 'auxiliary' ? value : parseRouteKey(value),
+          reasoningEffort: '',
+        });
       };
 
       const reload = () => {
+        setModelDraft(null);
+        setTestResult(null);
         setDraft(normalizeDraft(formSnapshot.value));
         setRevision(formSnapshot.revision);
         setDirty(false);
@@ -1357,6 +1411,7 @@ window.__ModuleLoader__.load({
       };
 
       const reset = () => {
+        if (!modelDisabled) editModel(reviewPreference(modelSnapshot.base));
         setDraft(defaultDraft(formSnapshot.base));
         setDirty(true);
         setSaveNotice({ tone: 'warn', text: t('resetPending') });
@@ -1365,31 +1420,43 @@ window.__ModuleLoader__.load({
       const save = async () => {
         setSaving(true);
         setSaveNotice(null);
+        let modelSaved = false;
         try {
-          const accepted = await api.form.mutate(buildSaveOps(draft), revision);
-          if (accepted) {
-            setDirty(false);
-            setSaveNotice({ tone: 'ok', text: t('savedOk') });
-            void loadHostStatus();
-          } else {
-            setSaveNotice({ tone: 'error', text: t('saveConflict') });
+          if (modelChanged) {
+            if (!await api.modelForm.mutate(buildModelOps(preference), modelDraft.revision)) {
+              setSaveNotice({ tone: 'error', text: t('saveConflict') });
+              return;
+            }
+            modelSaved = true;
           }
+          setModelDraft(null);
+          if (policyChanged && !await api.form.mutate(buildSaveOps(draft), revision)) {
+            const reason = t('saveConflict');
+            setSaveNotice({ tone: 'error', text: modelSaved ? t('modelSavedOnly', { reason }) : reason });
+            return;
+          }
+          setDirty(false);
+          setSaveNotice({ tone: 'ok', text: t('savedOk') });
+          void loadHostStatus();
         } catch (error) {
-          setSaveNotice({ tone: 'error', text: t('saveFailed', { reason: errorText(error) }) });
+          const reason = errorText(error);
+          setSaveNotice({ tone: 'error', text: t(modelSaved ? 'modelSavedOnly' : 'saveFailed', { reason }) });
         } finally {
           setSaving(false);
         }
       };
 
       const runTest = async () => {
+        if (auxiliaryUnknown) return;
         setTesting(true);
         setTestResult(null);
         try {
           const normalized = normalizeDraft(draft);
           const result = await requestJson(TEST_PATH, 'POST', {
-            provider: normalized.provider,
-            model: normalized.model,
-            reasoningEffort: normalized.reasoningEffort,
+            provider: target?.provider ?? '',
+            model: target?.model ?? '',
+            reasoningEffort: reasoningEffort || inherited || '',
+            inherited: !reasoningEffort && Boolean(inherited),
             chineseReason: normalized.chineseReason,
             timeoutMs: normalized.reviewTimeoutMs,
           });
@@ -1401,13 +1468,15 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const defaultModel = hostStatus?.defaultModel ?? catalog.defaultModel;
+      const auxiliaryLabel = auxiliary ? `${auxiliary.provider} / ${auxiliary.model}` : '';
       const defaultModelLabel = defaultModel?.provider && defaultModel?.model
         ? `${defaultModel.provider} / ${defaultModel.model}`
         : '';
 
       const effortOptions = [
-        { value: '', label: t('effortDefaultShort') },
+        { value: '', label: t(inherited ? 'inheritedEffort' : 'effortDefaultShort') },
+        ...(reasoningEffort && !efforts.some((item) => item.id === reasoningEffort)
+          ? [{ value: reasoningEffort, label: reasoningEffort }] : []),
         ...efforts.map((effort) => ({ value: effort.id, label: effort.name || effort.id })),
       ];
       const timeoutInvalid = draft.reviewTimeoutMs === null;
@@ -1417,8 +1486,10 @@ window.__ModuleLoader__.load({
       const autoAvailable = hostStatus?.autoAvailable;
       const fallbackPreset = hostStatus?.hostDefaultPreset;
       const lastReview = hostStatus?.lastReview;
-      const isModified = hasInvalid || !sameDraft(draft, formSnapshot.value);
-      const isDefault = !hasInvalid && sameDraft(draft, defaultDraft(formSnapshot.base));
+      const policyChanged = hasInvalid || !sameDraft(draft, formSnapshot.value);
+      const isModified = policyChanged || modelChanged;
+      const isDefault = !hasInvalid && sameDraft(draft, defaultDraft(formSnapshot.base))
+        && (modelDisabled || JSON.stringify(preference) === JSON.stringify(reviewPreference(modelSnapshot.base)));
       const footerStatus = timeoutInvalid ? { tone: 'error', text: t('timeoutInvalid') }
         : retriesInvalid ? { tone: 'error', text: t('retriesInvalid') }
           : saveNotice ?? (!writable ? { tone: 'error', text: t('statusReadOnly') }
@@ -1428,7 +1499,9 @@ window.__ModuleLoader__.load({
       const modelPanel = h('div', {
         key: 'panel-model', className: 'dsm-ar-panel dsm-ar-model-panel', role: 'tabpanel', hidden: tab !== 'model',
       },
-      h('div', { className: 'dsm-ar-section' },
+      !modelReady ? h('p', { className: 'dsm-ar-line', role: 'status' },
+        t(modelSnapshot.status === 'loading' ? 'statusLoading' : 'modelUnavailable'))
+        : h('div', { className: 'dsm-ar-section' },
         h('label', { className: 'dsm-ar-section-title', htmlFor: 'dsm-ar-model' }, t('modelLabel')),
         h('p', { className: 'dsm-ar-setting-hint' }, t('modelHint')),
         h('div', { className: 'dsm-ar-select-row' },
@@ -1438,10 +1511,11 @@ window.__ModuleLoader__.load({
             groups: normalizedGroups,
             selectedRouteKey,
             selectedModelMeta,
-            selectedGroupName,
+            selectedGroupName: group?.name,
             defaultModelLabel,
+            auxiliaryLabel,
             unlisted,
-            disabled,
+            disabled: modelDisabled,
             visible: tab === 'model',
             onSelect: onModelSelect,
             t,
@@ -1455,13 +1529,14 @@ window.__ModuleLoader__.load({
           catalog.status === 'loading' ? t('refreshingModels') : t('refreshModels')),
           h('button', {
             type: 'button', className: 'dsm-ar-btn dsm-ar-btn-test', title: t('testHint'),
-            disabled: testing || timeoutInvalid, onClick: runTest,
+            disabled: testing || timeoutInvalid || auxiliaryUnknown, onClick: runTest,
           },
           h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true },
             h('path', { d: 'M4 2.5 13 8l-9 5.5Z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round' })),
           testing ? t('testingBtn') : t('testBtn'))),
 
-        selectedRouteKey && efforts.length > 0
+        auxiliaryUnknown ? h('p', { className: 'dsm-ar-line' }, t('auxiliaryUnknown')) : null,
+        efforts.length > 0 || reasoningEffort
           ? h('div', { className: 'dsm-ar-setting-row' },
             h('div', { className: 'dsm-ar-setting-copy' },
               h('span', { className: 'dsm-ar-setting-title' }, t('effortLabel')),
@@ -1470,10 +1545,10 @@ window.__ModuleLoader__.load({
               h(SegmentedChoice, {
                 id: 'dsm-ar-effort',
                 label: t('effortLabel'),
-                value: draft.reasoningEffort,
+                value: reasoningEffort,
                 options: effortOptions,
-                disabled,
-                onChange: (nextEffort) => { setTestResult(null); edit({ reasoningEffort: nextEffort }); },
+                disabled: modelDisabled,
+                onChange: (nextEffort) => editModel({ model, reasoningEffort: nextEffort }),
               })))
           : null,
 
@@ -1635,7 +1710,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsm-ar-actions' },
             h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: disabled || isDefault, onClick: reset }, t('resetDefaults')),
             isModified ? h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small', disabled: saving, onClick: reload }, t('reload')) : null,
-            h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || hasInvalid || !isModified, onClick: save }, saving ? t('saving') : t('save')))));
+            h('button', { type: 'button', className: 'dsm-ar-btn dsm-ar-btn-small dsm-ar-btn-primary', disabled: disabled || hasInvalid || !isModified || (modelChanged && modelDisabled), onClick: save }, saving ? t('saving') : t('save')))));
     }
 
     function listenSafely(ctx, eventName, handler) {
@@ -1660,6 +1735,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => () => catalog.dispose(), `${name}: model catalog`);
       connectModelCatalog(ctx, catalog);
       for (const eventName of [
+        'auxiliary-model/changed',
         'llm/adapters-updated',
         'llm/models-updated',
         'settings/document-updated',
@@ -1669,7 +1745,11 @@ window.__ModuleLoader__.load({
         listenSafely(ctx, eventName, () => { void catalog.load(); });
       }
 
-      const api = { form, catalog };
+      const api = {
+        form, catalog,
+        modelForm: ctx.configForms.get(REVIEW_MODEL_ID),
+        sharedForm: ctx.configForms.get('auxiliary-model'),
+      };
 
       const registerCard = (slotName, key) => {
         try {
@@ -1705,6 +1785,9 @@ window.__ModuleLoader__.load({
     exports.routeKeyOf = routeKeyOf;
     exports.parseRouteKey = parseRouteKey;
     exports.buildSaveOps = buildSaveOps;
+    exports.reviewPreference = reviewPreference;
+    exports.buildModelOps = buildModelOps;
+    exports.previewAuxiliary = previewAuxiliary;
     exports.sameDraft = sameDraft;
     exports.normalizeModelGroups = normalizeModelGroups;
     exports.filterModelGroups = filterModelGroups;

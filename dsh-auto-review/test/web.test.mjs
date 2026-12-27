@@ -74,7 +74,7 @@ test('面板路由支持 /status、/test（含草稿与默认模型兜底）与�
   const testCalls = [];
   registerPanelRoutes(ctx, {
     logger: { warn() {} },
-    getSettings: () => ({ defaultAutoReview: true, provider: '', model: '', reasoningEffort: '', scope: 'all', chineseReason: true, reviewTimeoutMs: 60000 }),
+    getSettings: () => ({ defaultAutoReview: true, provider: 'legacy', model: 'legacy', reasoningEffort: 'high', scope: 'all', chineseReason: true, reviewTimeoutMs: 60000 }),
     getDefaultModeStatus: () => ({ autoAvailable: true, permissionServiceAvailable: true, hostDefaultPreset: 'workspace-write' }),
     getLastReview: () => ({ at: '2026-12-11T00:00:00Z', provider: 'deepseek-account', model: 'deepseek-chat', outcome: 'allow', elapsedMs: 120 }),
     getLlm: () => ({ stream() {} }),
@@ -99,17 +99,19 @@ test('面板路由支持 /status、/test（含草稿与默认模型兜底）与�
   assert.equal(fallbackRes.statusCode, 200);
   assert.equal(testCalls[0].provider, 'deepseek-account');
   assert.equal(testCalls[0].model, 'deepseek-chat');
+  assert.equal(testCalls[0].reasoningEffort, '');
 
   // POST /test（测试未保存的草稿模型）
   const draftRes = fakeRes();
   await routes.get(TEST_PATH)(fakeReq({
     method: 'POST', url: TEST_PATH, headers: { 'content-type': 'application/json' },
-    body: { provider: 'openrouter', model: 'fast-model', reasoningEffort: 'low' },
+    body: { provider: 'openrouter', model: 'fast-model', reasoningEffort: 'low', inherited: true },
   }), draftRes);
   assert.equal(draftRes.statusCode, 200);
   assert.equal(testCalls[1].provider, 'openrouter');
   assert.equal(testCalls[1].model, 'fast-model');
   assert.equal(testCalls[1].reasoningEffort, 'low');
+  assert.equal(testCalls[1].inherited, true);
 
   // POST 非 JSON 被 415 拒绝
   const badCt = fakeRes();
