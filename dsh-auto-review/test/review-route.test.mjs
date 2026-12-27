@@ -133,27 +133,38 @@ test('审查与重试沿用 DSH 解析的模型和思考强度，忽略旧路由
   }
 });
 
-test('测试辅助模型时沿用 DSH 的思考等级校验，忽略不支持的继承等级', async () => {
-  const llm = {
-    stream: () => assert.fail('应使用准备后的流'),
-    async prepareCall(config, signal, configure) {
-      if (config.reasoningEffort === 'high') throw new Error('UNSUPPORTED_REASONING_EFFORT');
-      const info = { reasoning: { efforts: [{ id: 'low' }] } };
-      return {
-        config: configure ? configure(config, info) : config,
-        stream(req) {
-          assert.equal(routeReview(req, {}, {}), undefined);
-          return decisionChunks('{"risk":"low","decision":"allow"}');
-        },
-      };
+test('测试模型复用内置审查任务的路由和思考强度配置，不再接受独立模型', async () => {
+  const route = { provider: 'p', model: 'm' };
+  const configure = (controls) => ({ ...controls, reasoningEffort: 'low' });
+  const result = await runTestReview({
+    resolveReviewer: () => ({ route, configure }),
+    llm: {
+      async prepareCall(config, signal, apply) {
+        assert.deepEqual(config, { ...route, temperature: 0 });
+        assert.equal(apply, configure);
+        return {
+          config: apply(config),
+          stream(req) {
+            assert.equal(routeReview(req, {}, {}), undefined);
+            return decisionChunks('{"risk":"low","decision":"allow"}');
+          },
+        };
+      },
     },
-  };
-  const args = { llm, provider: 'p', model: 'm', reasoningEffort: 'high' };
-  assert.equal((await runTestReview(args)).reason, 'UNSUPPORTED_REASONING_EFFORT');
-  const fallback = await runTestReview({ ...args, inherited: true });
-  assert.equal(fallback.ok, true);
-  assert.equal(fallback.reasoningEffort, undefined);
-  assert.equal((await runTestReview({ ...args, inherited: true, reasoningEffort: 'low' })).reasoningEffort, 'low');
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.reasoningEffort, 'low');
+});
+
+test('宿主无法解析审查任务时不向默认主模型发送测试', async () => {
+  let prepared = false;
+  const result = await runTestReview({
+    resolveReviewer: () => { throw new Error('AUXILIARY_MODEL_UNAVAILABLE'); },
+    llm: { prepareCall() { prepared = true; } },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'AUXILIARY_MODEL_UNAVAILABLE');
+  assert.equal(prepared, false);
 });
 
 test('sensitive 范围过滤跳过项目内普通读取，直接产出合成 allow 流而不调模型', async () => {
@@ -478,31 +489,28 @@ test('parseStrictDecision 严格核对 DSH 允许的 6 种 JSON 形态', () => {
 });
 
 test('runTestReview 验证正常通过、协议不兼容与适配器报错', async () => {
+  const resolveReviewer = () => ({ route: { provider: 'test-p', model: 'test-m' } });
+  const llmFor = (stream) => ({ prepareCall: async (config) => ({ config, stream }) });
   const ok = await runTestReview({
-    llm: { stream: () => decisionChunks('{"risk":"low","decision":"allow"}') },
-    provider: 'test-p',
-    model: 'test-m',
+    llm: llmFor(() => decisionChunks('{"risk":"low","decision":"allow"}')),
+    resolveReviewer,
   });
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.decision, { risk: 'low', decision: 'allow' });
 
   const badProtocol = await runTestReview({
-    llm: { stream: () => decisionChunks('```json\n{"risk":"low","decision":"allow"}\n```') },
-    provider: 'test-p',
-    model: 'test-m',
+    llm: llmFor(() => decisionChunks('```json\n{"risk":"low","decision":"allow"}\n```')),
+    resolveReviewer,
   });
   assert.equal(badProtocol.ok, false);
   assert.equal(badProtocol.protocolError, true);
   assert.match(badProtocol.reason, /严格 JSON 校验/);
 
   const adapterError = await runTestReview({
-    llm: {
-      stream: () => chunksOf([
-        { type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH', message: 'invalid api key' } } },
-      ]),
-    },
-    provider: 'test-p',
-    model: 'test-m',
+    llm: llmFor(() => chunksOf([
+      { type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH', message: 'invalid api key' } } },
+    ])),
+    resolveReviewer,
   });
   assert.equal(adapterError.ok, false);
   assert.match(adapterError.reason, /AUTH: invalid api key/);

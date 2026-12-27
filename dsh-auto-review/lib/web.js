@@ -2,7 +2,7 @@
  * 插件页卡片的宿主半侧路由（经宿主浏览器会话鉴权）：
  *
  *   GET  /plugins/dsh-auto-review/status   内置自动审查就绪状态、当前配置、默认主模型与最近一次审查记录
- *   POST /plugins/dsh-auto-review/test     干跑测试指定（或默认）审查模型的连通性与 JSON 协议合规性
+ *   POST /plugins/dsh-auto-review/test     测试 DSH 内置自动授权审查模型的连通性与 JSON 协议合规性
  */
 
 import { runTestReview } from './review-route.js';
@@ -187,16 +187,13 @@ export function registerPanelRoutes(
             return;
           }
           const settings = getSettings();
-          // 客户端按 DSH 目录预览解析模型草稿。只有跟随主模型时允许省略目标。
-          let provider = typeof body.value.provider === 'string' ? body.value.provider.trim() : '';
-          let model = typeof body.value.model === 'string' ? body.value.model.trim() : '';
-          if (!provider && !model) {
-            const fallback = readDefaultModel(ctx);
-            provider = fallback?.provider ?? '';
-            model = fallback?.model ?? '';
+          // 忽略旧客户端提交的模型草稿。使用内置任务的实时选择，解析失败时不向其他模型发送测试。
+          const auxiliary = resolveService(ctx, 'auxiliaryModel', 'select');
+          const task = auxiliary?.list?.().find((entry) => entry.id === 'auto-review');
+          if (!task) {
+            json(res, 200, { ok: false, reason: '无法读取 DSH 自动授权审查任务，请确认已启用内置插件。' });
+            return;
           }
-          const reasoningEffort = typeof body.value.reasoningEffort === 'string'
-            ? body.value.reasoningEffort.trim() : '';
           const chineseReason = typeof body.value.chineseReason === 'boolean'
             ? body.value.chineseReason
             : settings.chineseReason;
@@ -205,10 +202,9 @@ export function registerPanelRoutes(
 
           const result = await runTest({
             llm: getLlm(),
-            provider,
-            model,
-            reasoningEffort,
-            inherited: body.value.inherited === true,
+            resolveReviewer: (signal) => auxiliary.select(
+              task, (message) => logger?.warn?.(message), () => readDefaultModel(ctx), signal,
+            ),
             chineseReason,
             timeoutMs,
           });

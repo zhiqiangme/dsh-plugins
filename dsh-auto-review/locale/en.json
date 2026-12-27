@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Auto Review Enhanced",
-    "description": "Configure the native DSH auxiliary model for Auto review, default new sessions to Auto review, and add sensitive-only scope, Chinese reasons, timeout guard, and ask-on-block.",
+    "description": "Default new sessions to Auto review, check and test the current DSH reviewer, and add sensitive-only scope, Chinese reasons, timeout guard, and ask-on-block.",
     "detail": "locale/detail.en.md"
   }
 }

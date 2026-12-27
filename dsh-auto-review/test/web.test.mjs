@@ -54,13 +54,20 @@ test('requestRejection：0.3.0 peer 放行、中止拒绝；0.2.x 委托 connect
   assert.equal(requestRejection(fakeReq({ headers: { origin: 'http://127.0.0.1:4321' } })), undefined);
 });
 
-test('面板路由支持 /status、/test（含草稿与默认模型兜底）与鉴权校验', async () => {
+test('面板路由支持 /status、/test（只测试 DSH 当前审查模型）与鉴权校验', async () => {
   const routes = new Map();
   const ctx = {
     webServer: {
       register(entry) {
         routes.set(entry.path, entry.handler);
         return () => routes.delete(entry.path);
+      },
+    },
+    auxiliaryModel: {
+      list: () => [{ id: 'session-title' }, { id: 'auto-review' }],
+      select(task, warn, primary) {
+        assert.equal(task.id, 'auto-review');
+        return { route: primary() };
       },
     },
     agentDefaultModel: {
@@ -79,8 +86,9 @@ test('面板路由支持 /status、/test（含草稿与默认模型兜底）与�
     getLastReview: () => ({ at: '2026-12-11T00:00:00Z', provider: 'deepseek-account', model: 'deepseek-chat', outcome: 'allow', elapsedMs: 120 }),
     getLlm: () => ({ stream() {} }),
     runTest: async (args) => {
-      testCalls.push(args);
-      return { ok: true, provider: args.provider, model: args.model, elapsedMs: 88, decision: { risk: 'low', decision: 'allow' } };
+      const { route } = await args.resolveReviewer(new AbortController().signal);
+      testCalls.push(route);
+      return { ok: true, ...route, elapsedMs: 88, decision: { risk: 'low', decision: 'allow' } };
     },
   });
 
@@ -99,19 +107,25 @@ test('面板路由支持 /status、/test（含草稿与默认模型兜底）与�
   assert.equal(fallbackRes.statusCode, 200);
   assert.equal(testCalls[0].provider, 'deepseek-account');
   assert.equal(testCalls[0].model, 'deepseek-chat');
-  assert.equal(testCalls[0].reasoningEffort, '');
+  assert.equal(testCalls[0].reasoningEffort, undefined);
 
-  // POST /test（测试未保存的草稿模型）
+  // 旧客户端传入的模型参数不应覆盖官方任务。
+  ctx.auxiliaryModel.select = () => ({ route: { provider: 'native', model: 'review' } });
   const draftRes = fakeRes();
   await routes.get(TEST_PATH)(fakeReq({
     method: 'POST', url: TEST_PATH, headers: { 'content-type': 'application/json' },
     body: { provider: 'openrouter', model: 'fast-model', reasoningEffort: 'low', inherited: true },
   }), draftRes);
   assert.equal(draftRes.statusCode, 200);
-  assert.equal(testCalls[1].provider, 'openrouter');
-  assert.equal(testCalls[1].model, 'fast-model');
-  assert.equal(testCalls[1].reasoningEffort, 'low');
-  assert.equal(testCalls[1].inherited, true);
+  assert.deepEqual(testCalls[1], { provider: 'native', model: 'review' });
+
+  ctx.auxiliaryModel.list = () => [];
+  const unavailable = fakeRes();
+  await routes.get(TEST_PATH)(fakeReq({
+    method: 'POST', url: TEST_PATH, headers: { 'content-type': 'application/json' }, body: {},
+  }), unavailable);
+  assert.equal(unavailable.json().ok, false);
+  assert.equal(testCalls.length, 2);
 
   // POST 非 JSON 被 415 拒绝
   const badCt = fakeRes();

@@ -381,46 +381,29 @@ export function routeReview(options, settings, deps) {
 }
 
 /**
- * 端到端测试指定审查模型（或默认主模型）的连通性与 DSH JSON 协议兼容性。
+ * 仅测试 DSH 原生审查任务。模型解析、准备和请求共享同一个超时预算。
  */
-export async function runTestReview({
-  llm,
-  provider,
-  model,
-  reasoningEffort = '',
-  inherited = false,
-  chineseReason = true,
-  timeoutMs = 30_000,
-}) {
-  if (!llm || typeof llm.stream !== 'function') {
+export async function runTestReview({ llm, resolveReviewer, chineseReason = true, timeoutMs = 30_000 }) {
+  if (typeof llm?.prepareCall !== 'function') {
     return { ok: false, reason: '宿主 LLM 服务当前不可用。' };
-  }
-  const targetProvider = String(provider ?? '').trim();
-  const targetModel = String(model ?? '').trim();
-  if (!targetProvider || !targetModel) {
-    return { ok: false, reason: '未指定要测试的模型，且无法获取默认主模型。' };
   }
 
   const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 30_000;
   const started = Date.now();
   const deadline = new AbortController();
+  let targetProvider;
+  let targetModel;
   let effectiveEffort;
   async function* testStream() {
-    const config = {
-      provider: targetProvider,
-      model: targetModel,
-      temperature: 0,
-      ...(reasoningEffort && !inherited ? { reasoningEffort } : {}),
-    };
-    // 与 DSH 一致，显式等级交由 prepareCall 校验，继承的等级仅在受支持时应用。
-    const configure = inherited && reasoningEffort
-      ? (controls, info) => info.reasoning?.efforts?.some((item) => item.id === reasoningEffort)
-        ? { ...controls, reasoningEffort } : controls
-      : undefined;
-    const prepared = await llm.prepareCall?.(config, deadline.signal, configure);
+    const { route, configure } = await resolveReviewer(deadline.signal);
+    deadline.signal.throwIfAborted();
+    targetProvider = route.provider;
+    targetModel = route.model;
+    // 由 DSH 的 configure 处理显式和继承的思考强度，保持与内置审查行为一致。
+    const prepared = await llm.prepareCall({ ...route, temperature: 0 }, deadline.signal, configure);
     deadline.signal.throwIfAborted();
     const request = {
-      ...(prepared?.config ?? config),
+      ...prepared.config,
       system: chineseReason ? withChineseReasonPolicy(TEST_REVIEW_POLICY) : TEST_REVIEW_POLICY,
       messages: TEST_MESSAGES,
       purpose: REVIEW_PURPOSE,
@@ -429,7 +412,7 @@ export async function runTestReview({
     effectiveEffort = request.reasoningEffort;
     // 干跑测试直接送往目标模型，不能被范围过滤跳过。
     rewrittenRequests.add(request);
-    yield* (prepared ?? llm).stream(request);
+    yield* prepared.stream(request);
   }
 
   let text = '';

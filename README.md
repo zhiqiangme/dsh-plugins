@@ -5,7 +5,7 @@
 | 插件 | npm 包 | 说明 |
 | --- | --- | --- |
 | [dsh-tavily-search](dsh-tavily-search/) | `@zhiqiangme/dsh-tavily-search` | 接入 Tavily 作为 DSH 网页搜索提供方，支持多 Key 轮换与额度查看 |
-| [dsh-auto-review](dsh-auto-review/) | `@zhiqiangme/dsh-auto-review` | 图形化指定自动审查模型、默认开启自动审查，支持敏感范围过滤、中文拒绝原因、超时重试与拒绝询问 |
+| [dsh-auto-review](dsh-auto-review/) | `@zhiqiangme/dsh-auto-review` | 新会话默认开启自动审查，支持审查模型测试、敏感范围过滤、中文拒绝原因、超时重试与拒绝询问 |
 | [dsh-session-defaults](dsh-session-defaults/) | `@zhiqiangme/dsh-session-defaults` | 图形化配置新会话智能体团队协作开关，以及新建会话和切换模型时的推理等级 |
 
 各插件的详细说明与配置见对应目录下的 README。
@@ -18,7 +18,7 @@
 
 ### [自动审查增强](dsh-auto-review/)
 
-![自动审查增强 - 模型与默认模式](docs/images/dsh-auto-review-model.png)
+在「常规设置」中调整新会话默认权限、测试当前审查模型和查看最近审查记录。模型与思考强度由 DSH 内置「自动授权审查」管理。
 
 ![自动审查增强 - 审查策略与拦截](docs/images/dsh-auto-review-policy.png)
 
