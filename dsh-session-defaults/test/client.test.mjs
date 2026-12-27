@@ -42,17 +42,24 @@ test('插件卡片两个入口共用原生配置表单，可操作团队开关�
     cursor = 0;
     const { Card, spec } = slots[slot];
     const nodes = [];
-    function walk(node) {
+    function walk(node, ancestors = []) {
       if (!node?.type) return;
       if (node.type === 'button') pin = node;
       if (node.type === 'footer' && node.props?.role) notice = node;
-      if (node.type === 'label') nodes.push(node.children[1]);
-      node.children.forEach(walk);
+      if (node.props?.role === 'switch') {
+        assert.ok(!ancestors.some(a => a.type === 'label' || a.props?.onClick), '点击开关所在行不应切换状态');
+        const [title, hint] = ancestors.at(-1).children[0].children;
+        assert.equal(node.props['aria-label'], title);
+        assert.equal(node.props['aria-description'], hint?.children[0]);
+      }
+      if (node.type === 'input' || node.type === 'select') nodes.push(node);
+      node.children.forEach(child => walk(child, [...ancestors, node]));
     }
     walk(Card(spec.inject()));
     return nodes;
   };
   const controls = render();
+  assert.equal(controls.filter(c => c.props.role === 'switch').length, 3);
   assert.deepEqual(controls.map(c => c.props.checked ?? c.props.value), [true, 'max', true, 'max', true, 'true']);
   await pin.props.onClick();
   assert.deepEqual(teamWrites[0], [[{ op: 'set', path: ['defaultEnabled'], value: true }], 12]);
@@ -75,4 +82,9 @@ test('插件卡片两个入口共用原生配置表单，可操作团队开关�
   assert.equal(render()[0].props.value, 'max');
   await controls[3].props.onChange({ target: { value: 'high' } });
   assert.deepEqual(mutations, [[[ { op: 'set', path: ['switchEffort'], value: 'high' } ], 6]]);
+  await controls[2].props.onChange({ target: { checked: false } });
+  await controls[4].props.onChange({ target: { checked: false } });
+  assert.deepEqual(mutations.slice(1), ['onSwitch', 'allowManual'].map(key => [
+    [{ op: 'set', path: [key], value: false }], 6,
+  ]));
 });

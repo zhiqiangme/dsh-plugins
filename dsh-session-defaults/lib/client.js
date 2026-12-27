@@ -26,8 +26,8 @@ window.__ModuleLoader__.load({
     const css = `
       .dsd-card{max-width:720px;margin:auto;font-size:14px;line-height:1.5}
       .dsd-card section{border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:14px;padding:6px 18px;margin:12px 0}
-      .dsd-card label,.dsd-card footer{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;flex-wrap:wrap}
-      .dsd-card label+label{border-top:1px solid color-mix(in srgb,currentColor 9%,transparent)}
+      .dsd-card .dsd-row,.dsd-card footer{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;flex-wrap:wrap}
+      .dsd-card .dsd-row+.dsd-row{border-top:1px solid color-mix(in srgb,currentColor 9%,transparent)}
       .dsd-card small{display:block;opacity:.7;font-size:12px;margin-top:4px}
       .dsd-card select,.dsd-card button{border:1px solid color-mix(in srgb,currentColor 19%,transparent);border-radius:8px;background:transparent;color:inherit;padding:6px 10px;font:inherit;cursor:pointer}
       .dsd-card option{color:CanvasText;background:Canvas}
@@ -64,29 +64,33 @@ window.__ModuleLoader__.load({
         finally { setBusy(false); }
       }
       const saveTeam = value => change('defaultEnabled', value, teamForm, team.revision);
-      const row = (title, control, hint) => h('label', null,
-        h('span', null, t(title), hint && h('small', null, t(hint))), control);
-      const toggle = (checked, save, locked = disabled) => h('input', { type: 'checkbox', role: 'switch', checked, disabled: locked,
-        onChange: event => save(event.target.checked) });
+      // label 会把整行点击转发给开关，改用普通容器并单独提供无障碍名称和说明。
+      const toggleRow = (title, checked, save, hint, locked = disabled) => h('div', { className: 'dsd-row' },
+        h('span', null, t(title), hint && h('small', null, t(hint))),
+        h('input', { type: 'checkbox', role: 'switch', checked, disabled: locked,
+          'aria-label': t(title), 'aria-description': hint && t(hint),
+          onChange: event => save(event.target.checked) }));
       const values = snap.value;
-      const select = (key, options, parse = String) => h('select', {
-        value: String(values[key]), disabled, onChange: event => change(key, parse(event.target.value)),
-      }, options.map(([value, label]) => h('option', { key: value, value }, label)));
+      const selectRow = (title, key, options, parse = String) => h('label', { className: 'dsd-row' },
+        h('span', null, t(title)),
+        h('select', {
+          value: String(values[key]), disabled, onChange: event => change(key, parse(event.target.value)),
+        }, options.map(([value, label]) => h('option', { key: value, value }, label))));
       const levels = [['max', 'Max'], ['xhigh', 'XHigh'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['minimal', 'Minimal']];
       return h('div', { className: 'dsd-card' }, h('style', null, css),
         h('section', null,
           team.status !== 'ready' ? h('p', null, t(team.status === 'loading' ? 'loading' : 'teamMissing'))
-            : row('team', toggle(teamEnabled, saveTeam, teamDisabled), 'teamHint'),
+            : toggleRow('team', teamEnabled, saveTeam, 'teamHint', teamDisabled),
           team.status === 'ready' && !hasTeamChoice && h('footer', null, t('inherited'),
             h('button', { type: 'button', disabled: teamDisabled, onClick: () => saveTeam(true) }, t('pin')))),
         h('strong', null, t('effort')),
         snap.status !== 'ready' ? h('p', null, t(['error', 'unavailable'].includes(snap.status) ? 'failed' : 'loading'))
           : h('section', null,
-            row('new', select('newEffort', [...levels, ['default', t('original')]])),
-            row('change', toggle(values.onSwitch, value => change('onSwitch', value))),
-            values.onSwitch && row('target', select('switchEffort', levels)),
-            values.onSwitch && row('manual', toggle(values.allowManual, value => change('allowManual', value)), 'manualHint'),
-            row('fallback', select('highestFallback', [['true', t('highest')], ['false', t('original')]], v => v === 'true'))),
+            selectRow('new', 'newEffort', [...levels, ['default', t('original')]]),
+            toggleRow('change', values.onSwitch, value => change('onSwitch', value)),
+            values.onSwitch && selectRow('target', 'switchEffort', levels),
+            values.onSwitch && toggleRow('manual', values.allowManual, value => change('allowManual', value), 'manualHint'),
+            selectRow('fallback', 'highestFallback', [['true', t('highest')], ['false', t('original')]], v => v === 'true')),
         h('footer', { role: ['failed', 'conflict'].includes(notice) ? 'alert' : 'status' }, t(busy ? 'saving' : notice)));
     }
 
