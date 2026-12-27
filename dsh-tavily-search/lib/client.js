@@ -135,21 +135,7 @@ window.__ModuleLoader__.load({
     /** 页签：id → 文案 key，顺序即显示顺序。 */
     const TABS = [['keys', 'tabKeys'], ['web', 'tabWeb'], ['server', 'tabServer'], ['plugin', 'tabPlugin']];
 
-    // 宿主的列表页和详情页共用滚动容器且切换时不归零，从滚动过的列表点进来会停在页面中下部。
-    // 面板在每个详情页首次挂载时滚回顶部；WeakSet 避免同一页内重新挂载时打断用户滚动。
-    // data-plugin-config 只在配置页上（bundle 页的 section、行页的 detailSections），其他页面直接跳过。
-    const openedPages = new WeakSet();
-    function showPanelFromTop(element) {
-      const page = element?.closest('[data-plugin-config]');
-      if (!page || openedPages.has(page)) return;
-      openedPages.add(page);
-      // 滚动容器的类名由宿主打包生成，不依赖它：对不滚动的祖先赋值没有效果。
-      for (let node = page.parentElement; node; node = node.parentElement) node.scrollTop = 0;
-    }
-
     const CSS = `
-/* DSH 详情页把 README 排在面板上方，且不提供排序参数；order 把面板提到 README 前。宿主改 DOM 后规则不再命中，面板退回 README 下方。 */
-[data-plugin-detail="@zhiqiangme/dsh-tavily-search"] section[data-plugin-config]{order:-1}
 .dsm-tv-card{--dsm-tv-ease:cubic-bezier(.2,.8,.2,1);min-width:0;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,#36373b);border-radius:12px;background:var(--dsw-alias-bg-layer-2,#25262b);color:var(--dsw-alias-label-primary,#e6e6e6);font-size:13px;line-height:1.55}
 .dsm-tv-card *{box-sizing:border-box}
 .dsm-tv-head{padding:18px 20px 14px}
@@ -1374,7 +1360,7 @@ window.__ModuleLoader__.load({
 
       return h(
         'div',
-        { className: 'dsm-tv-card', ref: showPanelFromTop },
+        { className: 'dsm-tv-card' },
         h(
           'header',
           { key: 'head', className: 'dsm-tv-head' },
