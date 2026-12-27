@@ -3,7 +3,7 @@
  *
  * 当内置自动审查拒绝工具调用或因审查模型报错/超时导致失败时，通过 DSH 的 `userQuestions`
  * 服务向用户展示清晰的问题卡片（工具名、完整命令、参数与拒绝原因），由用户决定
- * 「维持拒绝（推荐）」或「仍要执行（放行一次）」。
+ * 拒绝或放行一次。
  *
  * 安全底线：
  *   - 只有用户明确点选「放行一次」才返回 `{ kind: 'allow' }`；
@@ -139,12 +139,6 @@ export function foldReason(reason, max = MAX_REASON_CHARS, language) {
   return `${text.slice(0, head)}\n${note}\n${text.slice(-tail)}`;
 }
 
-function fence(text, lang = '') {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const ticks = '`'.repeat(Math.max(3, longest + 1));
-  return `${ticks}${lang}\n${text}\n${ticks}`;
-}
-
 function stringify(value) {
   try {
     const rendered = JSON.stringify(value, null, 2);
@@ -168,26 +162,25 @@ export function describeArguments(args, language) {
     try {
       value = JSON.parse(trimmed);
     } catch {
-      return { command: fence(args), rawCommand: args };
+      return { command: args };
     }
-    if (!value || typeof value !== 'object') return { command: fence(args), rawCommand: args };
+    if (!value || typeof value !== 'object') return { command: args };
   }
   if (value === undefined || value === null) return {};
-  if (typeof value !== 'object') return { command: fence(String(value)), rawCommand: String(value) };
+  if (typeof value !== 'object') return { command: String(value) };
 
   const parts = {};
   let rest = value;
   if (!Array.isArray(value)) {
     const key = COMMAND_KEYS.find((name) => typeof value[name] === 'string' && value[name] !== '');
     if (key !== undefined) {
-      parts.rawCommand = value[key];
-      parts.command = fence(parts.rawCommand, 'sh');
+      parts.command = value[key];
       rest = { ...value };
       delete rest[key];
     }
   }
   if (Array.isArray(rest) ? rest.length > 0 : Object.keys(rest).length > 0) {
-    parts.rest = fence(clip(stringify(rest), MAX_DETAIL_CHARS, language), 'json');
+    parts.rest = clip(stringify(rest), MAX_DETAIL_CHARS, language);
   }
   return parts;
 }
@@ -208,6 +201,7 @@ function cardCopy(language) {
     denied: pick('Blocked', '审查拒绝'),
     command: pick('Command', '命令'),
     arguments: pick('Arguments', '参数'),
+    noArguments: pick('No arguments', '无参数'),
     reason: (text) => language === CARD_LANGUAGE_ZH ? `原因：${text}` : `${pick('Reason', '原因')}: ${text}`,
     noReason: pick('No reason given.', '未给出具体原因。'),
     keepDeniedDetail: pick('Do not run it; the agent sees the original denial.', '不执行，代理收到原拒绝结果。'),
@@ -230,17 +224,20 @@ export function buildReviewQuestion(exec, gate, signal, language) {
   const copy = cardCopy(language);
   const raw = denialReason(gate, language);
   const args = exec?.arguments ?? exec?.args ?? exec?.input;
-  const { command, rawCommand, rest } = describeArguments(args, language);
+  const { command, rest } = describeArguments(args, language);
   // 工具名和审查状态留在宿主的标题区，收起详情时也能分辨超时和明确拒绝。
   const timedOut = kind === 'failed' && /\bREVIEWER_TIMEOUT\b/.test(raw);
   const status = timedOut ? copy.timedOut : kind === 'failed' ? copy.failed : copy.denied;
   const timeout = timedOut && raw.match(/reviewer did not finish within (\d+) ms/i);
-  const reason = timeout ? copy.timeoutReason(Number(timeout[1]) / 1000) : visibleReason(raw, rawCommand, copy, language);
+  const reason = timeout ? copy.timeoutReason(Number(timeout[1]) / 1000) : visibleReason(raw, command, copy, language);
 
+  // RC1 的 approval 意图要求提供操作范围和两个与选项完全相同的动作标签。
   const detail = [
-    ...(command === undefined ? [] : [`**${copy.command}:**`, '', command, '']),
-    ...(rest === undefined ? [] : [`**${copy.arguments}:**`, '', rest, '']),
-  ].join('\n').trimEnd();
+    ...(command === undefined ? [] : [copy.command, command]),
+    ...(rest === undefined ? [] : [copy.arguments, rest]),
+  ].join('\n') || copy.noArguments;
+  const approve = allowOnceLabel(language);
+  const reject = keepDeniedLabel(language);
 
   return {
     questions: [
@@ -248,10 +245,11 @@ export function buildReviewQuestion(exec, gate, signal, language) {
         id: REVIEW_CHOICE_QUESTION_ID,
         header: `Auto review · ${status}`,
         question: `${copy.question(name)}\n${copy.reason(reason)}`,
-        ...(detail ? { detail } : {}),
+        detail,
+        intent: { kind: 'approval', approve, reject },
         options: [
-          { label: keepDeniedLabel(language), description: copy.keepDeniedDetail },
-          { label: allowOnceLabel(language), description: copy.allowOnceDetail },
+          { label: reject, description: copy.keepDeniedDetail },
+          { label: approve, description: copy.allowOnceDetail },
         ],
         multiSelect: false,
       },
@@ -263,8 +261,8 @@ export function buildReviewQuestion(exec, gate, signal, language) {
 
 export function resolveChoice(answer, allowLabel = ALLOW_ONCE_LABEL) {
   const answers = Array.isArray(answer?.answers) ? answer.answers : [];
-  const entry = answers.find((item) => item?.id === REVIEW_CHOICE_QUESTION_ID)
-    ?? (answers.length === 1 ? answers[0] : undefined);
+  if (answers.length !== 1 || answers[0]?.id !== REVIEW_CHOICE_QUESTION_ID) return 'deny';
+  const entry = answers[0];
   const selected = Array.isArray(entry?.selected) ? entry.selected : [];
   if (selected.length !== 1) return 'deny';
   return selected[0] === allowLabel ? 'allow' : 'deny';
@@ -294,7 +292,9 @@ export function createReviewChoiceListener(deps) {
       if (String(deps.onBlock() ?? 'deny').trim().toLowerCase() !== 'ask') return gate;
       const kind = reviewDenialKind(gate);
       if (kind === undefined) return gate;
-      if (exec?.agent === undefined) return gate;
+      if (exec?.agent === undefined || exec.agent.session?.header?.origin === 'subagent') return gate;
+      // RC1 将 never 下的拒绝标为终态，不能再通过增强卡片改写。
+      if (kind === 'denied' || deps.approvalPolicy?.(exec.agent.session) === 'never') return gate;
       const questions = deps.userQuestions();
       if (typeof questions?.ask !== 'function') return gate;
 

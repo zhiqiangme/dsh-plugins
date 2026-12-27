@@ -149,6 +149,65 @@ test('客户端 bundle ID、插槽注册、字典类型与纯函数契约', () =
   assert.equal('pinnedInstallSpec' in exports, false);
 });
 
+test('RC1 原生审批卡片只匹配增强插件的问题，保留倒计时、拒绝和单次放行', async () => {
+  const { registration } = loadClientBundle();
+  let expanded = false;
+  const client = registration.factory(() => ({
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: () => [expanded, change => { expanded = change(expanded); }],
+  }));
+  const answers = [];
+  const item = {
+    id: 'dsh-auto-review-choice', header: 'Auto review · 审查拒绝',
+    question: '执行工具吗？\n原因：删除文件', detail: '命令\n<test>',
+    intent: { kind: 'approval', approve: '放行一次', reject: '拒绝' },
+  };
+  const pending = {
+    kind: 'question', key: 'k', questions: [item],
+    snapshot: () => ({ channel: 'active', closed: false }),
+    answer: async value => answers.push(value),
+  };
+  let spec, component;
+  const slots = {
+    inject(name, fn) { fn(); },
+    register(meta, view) {
+      if (meta.name === 'conversation.composer') { spec = meta; component = view; }
+    },
+  };
+  client.apply({
+    slots, effect: fn => fn(), configForms: { get() {} },
+    locale: { register() {}, bind: () => key => key },
+    inject([service], fn) {
+      assert.equal(service, 'uiSession');
+      fn({ slots, uiSession: { pendingInteractions: { getSnapshot: () => new Map([['s', pending]]) } } });
+    },
+  });
+  assert.equal(spec.select({ pendingInteraction: { ...pending, questions: [{ ...item, id: 'other' }] } }), null);
+  assert.equal(spec.select({ pendingInteraction: { ...pending, questions: [{ ...item, intent: undefined }] } }), null);
+  const hook = spec.inject('s').keyedHooks.questionCard;
+  assert.equal(hook('k'), pending);
+  assert.equal(hook('other'), undefined);
+  const render = () => component({
+    matched: spec.select({ pendingInteraction: pending }), t: key => key,
+    useQuestionCard: (key, selector) => selector({ autoReject: { remainingMs: 123, hold() {} } }),
+    renderFactorySlot(name, props) { assert.equal(name, 'conversation.approval.card'); return props; },
+  });
+  const card = render();
+  assert.equal(card.allowLabel, '放行一次');
+  assert.equal(card.remember, undefined);
+  assert.equal(card.rejectCountdown.remainingMs, 123);
+  assert.equal(card.description.children[0], '原因：删除文件');
+  card.description.children[1].props.onClick();
+  assert.equal(render().description.children[2].children[0], item.detail);
+  await card.onReject();
+  await card.onAllow();
+  assert.deepEqual(answers.map(v => v.answers[0]), [
+    { id: item.id, selected: ['拒绝'] }, { id: item.id, selected: ['放行一次'] },
+  ]);
+  pending.snapshot = () => ({ channel: 'none', closed: false });
+  assert.equal(card.canAnswer(), false);
+});
+
 test('只读模型状态区分跟随主模型、共享辅助模型、固定模型及未就绪的设置', () => {
   const { reviewerLabel } = loadClientBundle().exports;
   const ready = (value) => ({ status: 'ready', value });

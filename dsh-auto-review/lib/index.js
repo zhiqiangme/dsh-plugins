@@ -133,6 +133,7 @@ export function apply(ctx, config = {}) {
   // 3. 在 tools/pre-execute 最外层把审查拒绝 / 失败交还给用户决定（onBlock: ask）。
   const choiceListener = createReviewChoiceListener({
     onBlock: () => getSettings().onBlock,
+    approvalPolicy: (session) => getService(ctx, 'approval')?.overrideOf?.(session),
     userQuestions: () => getService(ctx, 'userQuestions'),
     language: () => resolveCardLanguage(settingsService),
     onAskError: (error) => {

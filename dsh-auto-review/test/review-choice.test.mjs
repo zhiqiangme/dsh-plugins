@@ -80,6 +80,9 @@ test('onBlock: ask 仅在明确点选放行一次时放行，维持拒绝或提�
   });
   const allowed = await allowListener(exec, async () => askGate);
   assert.deepEqual(allowed, { kind: 'allow' });
+  assert.deepEqual(capturedQuestion.questions[0].intent, {
+    kind: 'approval', approve: allowOnceLabel('zh'), reject: keepDeniedLabel('zh'),
+  });
   assert.match(capturedQuestion.questions[0].detail, /rm -rf \.\/tmp/);
   assert.match(capturedQuestion.questions[0].question, /原因：会删除目录/);
   assert.doesNotMatch(capturedQuestion.questions[0].question, /rm -rf|\/repo/);
@@ -146,15 +149,38 @@ test('超时原因留在标题，技能参数只在指令详情中显示', () =>
   assert.deepEqual(item.options.map(o => o.label), [keepDeniedLabel('zh'), allowOnceLabel('zh')]);
 });
 
-test('审查模型复述指令时，外部只保留解释；没有参数时不生成空详情', () => {
+test('审查模型复述指令时，外部只保留解释；无参数时仍说明审批范围', () => {
   const gate = { kind: 'deny', info: { code: AUTO_REVIEW_DENIED_CODE, reason: 'Blocked echo example because it changes state.' } };
   const [item] = buildReviewQuestion({ name: 'bash', args: { command: 'echo example' } }, gate, undefined, CARD_LANGUAGE_EN).questions;
   assert.match(item.question, /because it changes state/);
   assert.doesNotMatch(item.question, /echo example/);
   assert.match(item.detail, /echo example/);
   const [empty] = buildReviewQuestion({ name: 'test' }, { kind: 'deny', info: { code: AUTO_REVIEW_FAILED_CODE } }).questions;
-  assert.equal(empty.detail, undefined);
+  assert.match(empty.detail, /无参数/);
   assert.match(empty.question, /未给出具体原因/);
+});
+
+test('原生终态拒绝、子代理和 never 策略不弹卡片，错配的答案不能放行', async () => {
+  let asks = 0;
+  const listener = createReviewChoiceListener({
+    onBlock: () => 'ask',
+    approvalPolicy: session => session.policy,
+    userQuestions: () => ({ ask: async () => {
+      asks++;
+      return { answers: [{ id: 'another-question', selected: [allowOnceLabel('zh')] }] };
+    } }),
+    language: () => 'zh',
+  });
+  const exec = { name: 'read', agent: { session: {} } };
+  const failed = { kind: 'deny', info: { code: AUTO_REVIEW_FAILED_CODE } };
+  const denied = { kind: 'deny', info: { code: AUTO_REVIEW_DENIED_CODE } };
+  assert.equal(await listener(exec, async () => denied), denied);
+  for (const session of [{ header: { origin: 'subagent' } }, { policy: 'never' }]) {
+    assert.equal(await listener({ ...exec, agent: { session } }, async () => failed), failed);
+  }
+  assert.equal(asks, 0);
+  assert.equal(await listener(exec, async () => failed), failed);
+  assert.equal(asks, 1);
 });
 
 test('真实 Cordis：无论内置 auto-review 先注册还是后注册，keepOutermost 始终处于最外层', async () => {
