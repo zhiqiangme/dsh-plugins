@@ -185,19 +185,21 @@ export function parseStrictDecision(text) {
 /**
  * 为审查流附加总时长上限；超时后调用 onTimeout 中止底层请求并输出标准错误结束块。
  */
-export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSignal) {
+export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSignal, elapsedMs = 0) {
   callerSignal?.throwIfAborted();
   const iterator = stream[Symbol.asyncIterator]();
   const { promise: interrupted, resolve, reject } = Promise.withResolvers();
   const cancel = () => reject(callerSignal.reason);
   callerSignal?.addEventListener('abort', cancel, { once: true });
-  const timer = Number.isFinite(timeoutMs) && timeoutMs > 0
-    ? setTimeout(resolve, timeoutMs, TIMED_OUT)
+  const limited = Number.isFinite(timeoutMs) && timeoutMs > 0;
+  const expired = limited && elapsedMs >= timeoutMs;
+  const timer = limited && !expired
+    ? setTimeout(resolve, timeoutMs - elapsedMs, TIMED_OUT)
     : undefined;
   let done = false;
   try {
     while (true) {
-      const step = await Promise.race([iterator.next(), interrupted]);
+      const step = expired ? TIMED_OUT : await Promise.race([iterator.next(), interrupted]);
       if (step === TIMED_OUT) {
         onTimeout?.();
         yield {
@@ -282,7 +284,7 @@ function reviewResult(chunks) {
  *
  * @param {object} options
  * @param {object} settings readSettings() 返回的配置
- * @param {{ dispatch: (req: object) => AsyncIterable<object>, logger?: object, onRecord?: Function }} deps
+ * @param {{ dispatch: (req: object) => AsyncIterable<object>, logger?: object, onRecord?: Function, preparation?: object }} deps
  */
 export function routeReview(options, settings, deps) {
   if (rewrittenRequests.has(options)) {
@@ -291,6 +293,7 @@ export function routeReview(options, settings, deps) {
   }
   if (!isReviewRequest(options)) return undefined;
 
+  const { preparation } = deps;
   const scopeResult = reviewScopeDecision(options, settings);
   if (!scopeResult.review) {
     deps.onRecord?.({
@@ -298,7 +301,7 @@ export function routeReview(options, settings, deps) {
       provider: options.provider,
       model: options.model,
       ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
-      elapsedMs: 0,
+      elapsedMs: preparation ? Date.now() - preparation.started : 0,
       outcome: 'skipped',
       reason: scopeResult.reason,
     });
@@ -320,7 +323,7 @@ export function routeReview(options, settings, deps) {
 
   // 只重发审查流，不重入工具执行链，也不读取旧版插件的模型配置。
   return (async function* routedReviewStream() {
-    const started = Date.now();
+    const started = preparation?.started ?? Date.now();
     async function* request(signal) {
       signal?.throwIfAborted();
       const next = {
@@ -333,9 +336,11 @@ export function routeReview(options, settings, deps) {
       yield* deps.dispatch(next);
     }
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const firstAttempt = 1 + (preparation?.retriesUsed ?? 0);
+    for (let attempt = firstAttempt; attempt <= maxAttempts; attempt++) {
       const deadline = hasTimeout ? new AbortController() : undefined;
-      const signal = combineSignals(options.signal, deadline?.signal);
+      const caller = preparation?.signal ?? options.signal;
+      const signal = combineSignals(caller, deadline?.signal);
       // 宿主只接受一个审查结果，先隔离本次流，防止半截 JSON 或失败结束块污染重试。
       const chunks = [];
       let result;
@@ -344,18 +349,19 @@ export function routeReview(options, settings, deps) {
         const stream = withReviewDeadline(
           request(signal), timeoutMs,
           () => deadline?.abort(new Error('dsh-auto-review: reviewer timed out')),
-          options.signal,
+          caller,
+          preparation && attempt === firstAttempt ? Math.max(0, Date.now() - preparation.attemptStarted) : 0,
         );
         for await (const chunk of stream) {
           if (chunks.at(-1)?.type === 'finish') throw new Error('审查流结束后仍有数据');
           chunks.push(chunk);
         }
-        options.signal?.throwIfAborted();
+        caller?.throwIfAborted();
         result = reviewResult(chunks);
       } catch (error) {
         thrown = error instanceof Error ? error : new Error(String(error));
         result = {
-          outcome: options.signal?.aborted || error?.name === 'AbortError' ? 'aborted' : 'error',
+          outcome: caller?.aborted || error?.name === 'AbortError' ? 'aborted' : 'error',
           reason: thrown.message,
         };
       }

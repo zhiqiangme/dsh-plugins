@@ -241,13 +241,13 @@ window.__ModuleLoader__.load({
       timeoutSectionTitle: '超时与重试',
       timeoutLabel: '单次审查超时',
       timeoutUnit: '秒',
-      timeoutHint: '每次审查默认等待 60 秒，设为 0 不限时。',
+      timeoutHint: '模型解析、请求准备和输出共用 60 秒默认时限。设为 0 不限时。',
       timeoutReset: '恢复 60 秒',
       timeoutInvalid: '请输入 0 至 2147483.647 秒，最多保留三位小数。',
       retriesLabel: '失败后自动重试',
       retriesUnit: '次',
       retriesUnitSingular: '次',
-      retriesHint: '仅在超时、请求出错或结果无效时重试；设为 0 不重试，默认 1 次。',
+      retriesHint: '所有阶段共用重试次数。默认重试 1 次，设为 0 不重试。',
       retriesReset: '恢复 1 次',
       retriesInvalid: '自动重试次数请输入 0 至 10 之间的整数。',
       statusClean: '已保存',
@@ -322,13 +322,13 @@ window.__ModuleLoader__.load({
       timeoutSectionTitle: 'Timeout & retries',
       timeoutLabel: 'Per-attempt timeout',
       timeoutUnit: 's',
-      timeoutHint: 'Each attempt gets 60 seconds by default. Set 0 for no limit.',
+      timeoutHint: 'Model selection, preparation and streaming share a 60-second default timeout. Set 0 for no limit.',
       timeoutReset: 'Reset to 60 s',
       timeoutInvalid: 'Enter 0 to 2147483.647 seconds with up to three decimal places.',
       retriesLabel: 'Automatic retries on failure',
       retriesUnit: 'retries',
       retriesUnitSingular: 'retry',
-      retriesHint: 'Only timeouts, errors and invalid results trigger a retry. Set 0 to disable (default: 1).',
+      retriesHint: 'All stages share the retry limit. Defaults to one retry. Set 0 to disable.',
       retriesReset: 'Reset to 1',
       retriesInvalid: 'Enter a whole number from 0 to 10 for automatic retries.',
       statusClean: 'Saved',
@@ -730,7 +730,9 @@ window.__ModuleLoader__.load({
         h('span', { className: 'dsm-ar-line' }, lastReview
           ? t('lastReviewLine', {
             time: new Date(lastReview.at).toLocaleTimeString(),
-            route: `${lastReview.provider} / ${lastReview.model}${lastReview.reasoningEffort ? ` (${lastReview.reasoningEffort})` : ''}`,
+            route: lastReview.model
+              ? `${lastReview.provider} / ${lastReview.model}${lastReview.reasoningEffort ? ` (${lastReview.reasoningEffort})` : ''}`
+              : t('modelUnavailable'),
             ms: lastReview.elapsedMs ?? 0,
           })
           : t('lastReviewNone'))));

@@ -10,6 +10,7 @@
 
 import { Config, readSettings } from './config.js';
 import { installDefaultAutoReview } from './default-mode.js';
+import { installReviewPreparation } from './review-preparation.js';
 import {
   createReviewChoiceListener,
   keepOutermost,
@@ -58,6 +59,7 @@ export function apply(ctx, config = {}) {
   let settingsService;
   let llmService;
   let lastReview = null;
+  const onRecord = (record) => { lastReview = record; };
 
   // 关闭宿主自动生成的原始表单，只展示客户端定制卡片；同时保留 settings 服务供卡片语言识别。
   if (typeof ctx.inject === 'function') {
@@ -91,9 +93,7 @@ export function apply(ctx, config = {}) {
           const stream = routeReview(options, getSettings(), {
             dispatch: (request) => llm.stream(request),
             logger,
-            onRecord: (record) => {
-              lastReview = record;
-            },
+            onRecord,
           });
           return stream === undefined ? next() : stream;
         },
@@ -107,6 +107,10 @@ export function apply(ctx, config = {}) {
   };
 
   if (typeof ctx.inject === 'function') {
+    ctx.inject(['auxiliaryModel', 'llm'], (child) => {
+      child.effect(() => installReviewPreparation(child, { getSettings, logger, onRecord }),
+        `${name}: review preparation`);
+    });
     ctx.inject(['llm'], (child) => {
       const llm = child?.llm ?? getService(child, 'llm');
       if (llm) attachLlm(child, llm);
