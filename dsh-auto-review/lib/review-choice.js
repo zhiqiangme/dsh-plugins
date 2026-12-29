@@ -195,7 +195,7 @@ function cardCopy(language) {
           ? `Run tool "${name}" anyway?`
           : `Run tool "${name}" anyway? / 仍要执行工具 "${name}" 吗？`,
     timedOut: pick('Timed out', '审查超时'),
-    timeoutReason: (seconds) => pick(`No review result within ${seconds} s.`, `审查模型在 ${seconds} 秒内未返回结果。`),
+    timeoutReason: (seconds) => pick(`No output from the reviewer within ${seconds} s.`, `审查模型在 ${seconds} 秒内未输出首字。`),
     omitted: pick('[see details]', '【见指令详情】'),
     failed: pick('Review failed', '审查失败'),
     denied: pick('Blocked', '审查拒绝'),
@@ -228,7 +228,7 @@ export function buildReviewQuestion(exec, gate, signal, language) {
   // 工具名和审查状态留在宿主的标题区，收起详情时也能分辨超时和明确拒绝。
   const timedOut = kind === 'failed' && /\bREVIEWER_TIMEOUT\b/.test(raw);
   const status = timedOut ? copy.timedOut : kind === 'failed' ? copy.failed : copy.denied;
-  const timeout = timedOut && raw.match(/reviewer did not finish within (\d+) ms/i);
+  const timeout = timedOut && raw.match(/reviewer did not start output within (\d+) ms/i);
   const reason = timeout ? copy.timeoutReason(Number(timeout[1]) / 1000) : visibleReason(raw, command, copy, language);
 
   // RC1 的 approval 意图要求提供操作范围和两个与选项完全相同的动作标签。

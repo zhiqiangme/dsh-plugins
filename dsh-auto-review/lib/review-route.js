@@ -182,9 +182,22 @@ export function parseStrictDecision(text) {
   throw new Error('审查模型输出不符合 DSH 的 risk/decision 协议');
 }
 
-/**
- * 为审查流附加总时长上限；超时后调用 onTimeout 中止底层请求并输出标准错误结束块。
- */
+export function reviewTimeoutMessage(timeoutMs) {
+  return `reviewer did not start output within ${timeoutMs} ms`;
+}
+
+function hasReviewOutput(chunk) {
+  // 部分适配器只在 block-end 提供完整内容。开块、用量和空增量都不能解除首字超时。
+  if (chunk?.type === 'text-delta' || chunk?.type === 'reasoning-delta') {
+    return typeof chunk.text === 'string' && chunk.text.length > 0;
+  }
+  if (chunk?.type !== 'block-end') return false;
+  const block = chunk.block;
+  return (block?.type === 'text' || block?.type === 'reasoning')
+    && typeof block.text === 'string' && block.text.length > 0;
+}
+
+/** 只限制首字等待时间，开始输出后仍让调用方能取消不响应的流。 */
 export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSignal, elapsedMs = 0) {
   callerSignal?.throwIfAborted();
   const iterator = stream[Symbol.asyncIterator]();
@@ -193,7 +206,7 @@ export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSi
   callerSignal?.addEventListener('abort', cancel, { once: true });
   const limited = Number.isFinite(timeoutMs) && timeoutMs > 0;
   const expired = limited && elapsedMs >= timeoutMs;
-  const timer = limited && !expired
+  let timer = limited && !expired
     ? setTimeout(resolve, timeoutMs - elapsedMs, TIMED_OUT)
     : undefined;
   let done = false;
@@ -208,7 +221,7 @@ export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSi
             kind: 'error',
             failure: {
               code: REVIEWER_TIMEOUT_CODE,
-              message: `reviewer did not finish within ${timeoutMs} ms`,
+              message: reviewTimeoutMessage(timeoutMs),
             },
           },
         };
@@ -217,6 +230,10 @@ export async function* withReviewDeadline(stream, timeoutMs, onTimeout, callerSi
       if (step.done) {
         done = true;
         return;
+      }
+      if (timer !== undefined && hasReviewOutput(step.value)) {
+        clearTimeout(timer);
+        timer = undefined;
       }
       yield step.value;
       // DSH 收到失败结束块就终止读取，无需等待可能卡住的流清理。
@@ -387,7 +404,7 @@ export function routeReview(options, settings, deps) {
 }
 
 /**
- * 仅测试 DSH 原生审查任务。模型解析、准备和请求共享同一个超时预算。
+ * 仅测试 DSH 原生审查任务。模型解析、准备和等待首字共享同一个超时预算。
  */
 export async function runTestReview({ llm, resolveReviewer, chineseReason = true, timeoutMs = 30_000 }) {
   if (typeof llm?.prepareCall !== 'function') {

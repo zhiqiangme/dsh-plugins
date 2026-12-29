@@ -222,6 +222,53 @@ test('审查超时中止底层请求并发出 REVIEWER_TIMEOUT 结束块', async
   assert.equal(chunks[0].reason.failure.code, REVIEWER_TIMEOUT_CODE);
 });
 
+test('20 秒只等首字，正文或推理开始后可长时间停顿，直到审查结束', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const allow = '{"risk":"low","decision":"allow"}';
+  for (const first of [
+    { type: 'text-delta', index: 0, text: '{' },
+    { type: 'reasoning-delta', index: 0, text: '思考' },
+    { type: 'block-end', index: 0, block: { type: 'text', text: allow } },
+    { type: 'block-end', index: 0, block: { type: 'reasoning', text: '思考' } },
+  ]) {
+    const signals = [];
+    const records = [];
+    const chunks = await collect(routeReview(frozenReviewOptions(), { reviewTimeoutMs: 20_000 }, {
+      async *dispatch({ signal }) {
+        signals.push(signal);
+        t.mock.timers.tick(1800);
+        yield first;
+        t.mock.timers.tick(60_000);
+        if (first.type === 'text-delta') {
+          yield { type: 'text-delta', index: 0, text: allow.slice(1) };
+        } else if (first.type === 'reasoning-delta' || first.block.type === 'reasoning') {
+          yield { type: 'text-delta', index: 1, text: allow };
+        }
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      },
+      onRecord: (record) => records.push(record),
+    }));
+    assert.deepEqual(signals.map((signal) => signal.aborted), [false]);
+    assert.equal(chunks.at(-1).reason.kind, 'stop');
+    assert.deepEqual(records.map((record) => record.outcome), ['allow']);
+  }
+});
+
+test('已出首字后用户仍可取消卡住的审查，且不重试', { timeout: 1000 }, async () => {
+  const caller = new AbortController();
+  let calls = 0;
+  const stream = routeReview(frozenReviewOptions({ signal: caller.signal }), { reviewTimeoutMs: 20_000 }, {
+    async *dispatch() {
+      calls++;
+      yield { type: 'reasoning-delta', index: 0, text: '开始' };
+      caller.abort();
+      await new Promise(() => {});
+    },
+  });
+  await assert.rejects(collect(stream), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
 test('首轮异常只重发一次审查，宿主只收到重试的完整结果，不混入首轮内容', async () => {
   const allow = '{"risk":"low","decision":"allow"}';
   const partial = { type: 'text-delta', index: 0, text: '{"risk":' };
@@ -277,7 +324,7 @@ test('推理块之后的明确拒绝按最终文本判定，不重试', async ()
   assert.equal(records[0].reason, '需授权');
 });
 
-test('每次审查独立计时，首次超时后新请求可成功，两次超时只返回最后一次错误', async () => {
+test('用量、开块和空内容不算首字，重试独立计时且只返回最后一轮', { timeout: 1000 }, async () => {
   for (const recover of [true, false]) {
     const signals = [];
     const records = [];
@@ -288,7 +335,11 @@ test('每次审查独立计时，首次超时后新请求可成功，两次超�
         if (signals.length === 2 && recover) {
           yield* decisionChunks('{"risk":"medium","decision":"allow"}');
         } else {
-          yield { type: 'text-delta', index: 0, text: 'partial' };
+          yield { type: 'usage', usage: {} };
+          yield { type: 'block-start', index: 0, blockType: 'reasoning' };
+          yield { type: 'reasoning-delta', index: 0, text: '' };
+          yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: '' } };
+          yield { type: 'text-delta', index: 1, text: '' };
           await new Promise(() => {});
         }
       },

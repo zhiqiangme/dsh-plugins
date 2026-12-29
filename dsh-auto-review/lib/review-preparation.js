@@ -1,4 +1,4 @@
-import { REVIEW_PURPOSE, REVIEWER_TIMEOUT_CODE, routeReview } from './review-route.js';
+import { REVIEW_PURPOSE, REVIEWER_TIMEOUT_CODE, reviewTimeoutMessage, routeReview } from './review-route.js';
 
 // RC1 在 llm/stream 前先解析辅助模型，再调用 prepareCall。两个阶段没有独立事件。
 // 只装饰当前服务实例，卸载时不覆盖其他插件后来安装的方法。
@@ -26,7 +26,7 @@ async function runStage(state, run, route) {
     try {
       if (timeout > 0) {
         const remaining = timeout - (Date.now() - state.attemptStarted);
-        const error = new Error(`${REVIEWER_TIMEOUT_CODE}: reviewer did not finish within ${timeout} ms`);
+        const error = new Error(`${REVIEWER_TIMEOUT_CODE}: ${reviewTimeoutMessage(timeout)}`);
         if (remaining <= 0) controller.abort(error);
         else timer = setTimeout(() => controller.abort(error), remaining);
       }

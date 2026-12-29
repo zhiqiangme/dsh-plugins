@@ -139,11 +139,11 @@ test('卡片完整保留超长命令并折叠超长原因文本', () => {
 test('超时原因留在标题，技能参数只在指令详情中显示', () => {
   const gate = {
     kind: 'deny', info: { code: AUTO_REVIEW_FAILED_CODE },
-    reason: 'Auto review of tool "skill" failed: reviewer ended with error REVIEWER_TIMEOUT: reviewer did not finish within 10000 ms',
+    reason: 'Auto review of tool "skill" failed: reviewer ended with error REVIEWER_TIMEOUT: reviewer did not start output within 10000 ms',
   };
   const [item] = buildReviewQuestion({ name: 'skill', arguments: { name: 'demo-skill' } }, gate, undefined, CARD_LANGUAGE_ZH).questions;
   assert.equal(item.header, 'Auto review · 审查超时');
-  assert.match(item.question, /"skill".*\n原因：审查模型在 10 秒内未返回结果/);
+  assert.match(item.question, /"skill".*\n原因：审查模型在 10 秒内未输出首字/);
   assert.doesNotMatch(item.question, /demo-skill|REVIEWER_TIMEOUT/);
   assert.match(item.detail, /demo-skill/);
   assert.deepEqual(item.options.map(o => o.label), [keepDeniedLabel('zh'), allowOnceLabel('zh')]);

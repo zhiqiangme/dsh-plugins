@@ -23,7 +23,7 @@ export const Config = z.object({
   reviewMcp: z.boolean().default(true).description('仅敏感操作模式下是否审查 MCP 调用').volatile(),
   chineseReason: z.boolean().default(true).description('要求拒绝原因使用简体中文说明操作影响与拒绝理由').volatile(),
   onBlock: z.string().default(ON_BLOCK_DENY).description('审查拒绝或失败时：deny（沿用 DSH 默认处理）或 ask（询问是否放行一次）').volatile(),
-  reviewTimeoutMs: z.number().default(DEFAULT_TIMEOUT_MS).description('审查请求超时毫秒数，0 表示不限时').volatile(),
+  reviewTimeoutMs: z.number().default(DEFAULT_TIMEOUT_MS).description('审查首字超时毫秒数，0 表示不限时').volatile(),
   reviewRetries: z.number().default(DEFAULT_RETRIES).description('审查失败后的自动重试次数（0 表示不重试，上限 10）').volatile(),
 });
 
