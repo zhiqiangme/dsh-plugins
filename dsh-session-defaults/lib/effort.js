@@ -18,7 +18,8 @@ export function installEffort(ctx, config) {
   ctx.effect(() => () => lifetime.abort(), 'session defaults lifetime');
 
   function track(agent) {
-    if (agent.session.header.origin || !agent.model) return;
+    const { origin } = agent.session.header;
+    if (!agent.model || (origin && origin !== 'subagent')) return;
     const state = { agent, route: agent.model.current(), generation: 0 };
     states.set(agent.session, state);
     return state;
@@ -61,7 +62,10 @@ export function installEffort(ctx, config) {
   for (const agent of ctx.agents.list()) track(agent);
   ctx.on('agent/created', async ({ agent, source, signal }) => {
     const state = track(agent);
-    if (!state || source !== 'startup' || agent.session.header.isSeeded) return;
+    if (!state || source !== 'startup') return;
+    // 子代理即使带入父会话历史，也会在启动时单独选择模型，换模型时 DSH 会清除继承的等级。
+    const { origin, isSeeded } = agent.session.header;
+    if (isSeeded && origin !== 'subagent') return;
     await apply(state, state.route, config.newEffort, signal);
   }, { global: true });
   ctx.on('agent/disposed', ({ agent }) => {

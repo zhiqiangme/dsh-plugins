@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const zh = {
       team: '新会话开启智能体团队协作', teamHint: '保存到 DSH 原生设置，卸载插件后仍会保留。当前会话不变。',
       inherited: '当前使用插件默认值（开启）', pin: '写入原生设置', effort: '推理等级',
-      new: '新会话', change: '切换模型时自动设置', target: '切换后的等级',
+      new: '新会话（含子代理）', change: '切换模型时自动设置', target: '切换后的等级',
       fallback: '不支持目标等级时', highest: '最高可用等级', original: '保留 DSH 的选择',
       manual: '允许手动调整', manualHint: '关闭后，手动调档也会恢复到切换后的目标等级。',
       loading: '正在读取设置…', failed: '操作失败，请重试。', conflict: '设置已更改，请核对当前值后重试。',
@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
     const en = {
       team: 'Enable Agent Teams for new sessions', teamHint: 'Saved in DSH, even after uninstall. Current sessions stay unchanged.',
       inherited: 'Using plugin default (on)', pin: 'Save in DSH', effort: 'Reasoning effort',
-      new: 'New sessions', change: 'Set effort on model switch', target: 'After switching',
+      new: 'New sessions (including subagents)', change: 'Set effort on model switch', target: 'After switching',
       fallback: 'If unavailable', highest: 'Highest available', original: 'Keep DSH selection',
       manual: 'Allow manual changes', manualHint: 'When off, manual changes also revert to the model switch target.',
       loading: 'Loading…', failed: 'Could not read or save settings. Try again.', conflict: 'Settings changed. Check the current value and try again.',

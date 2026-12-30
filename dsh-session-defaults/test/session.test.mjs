@@ -78,15 +78,35 @@ test('新建开启团队协作，切换模型设 Max，手动选 High 和 Defaul
   assert.equal(agent.model.current().reasoningEffort, 'high');
 });
 
-test('不改历史和派生会话，在恢复后主动切模型时才生效', async t => {
+test('新子代理共用新建和切换偏好，不开启团队，允许手动调档', async t => {
+  const { create } = await fixture(t, { newEffort: 'low', switchEffort: 'max' });
+  for (const isSeeded of [false, true]) {
+    const child = await create({ header: { origin: 'subagent', isSeeded } });
+    assert.equal(child.team, undefined);
+    assert.deepEqual(child.changes, [route('kimi', 'low')]);
+    child.model.select(route('flash'));
+    await tick();
+    assert.deepEqual(child.model.current(), route('flash', 'max'));
+    child.model.select(route('flash'));
+    await tick();
+    assert.deepEqual(child.model.current(), route('flash'));
+    child.model.select(route('free'));
+    await tick();
+    assert.deepEqual(child.model.current(), route('free', 'high'));
+  }
+});
+
+test('恢复主会话和子代理、Fork 主会话时不初始化，侧边和回退会话始终跳过', async t => {
   const { create } = await fixture(t);
-  for (const opts of [{ source: 'resume' }, { header: { isSeeded: true } }, { header: { origin: 'side' } }, { header: { origin: 'subagent' } }]) {
+  for (const opts of [{ source: 'resume' }, { source: 'resume', header: { origin: 'subagent' } },
+    { header: { isSeeded: true } }, { header: { origin: 'side' } }, { header: { origin: 'rewind' } }]) {
     const agent = await create(opts);
     assert.equal(agent.team, undefined);
     assert.deepEqual(agent.changes, []);
     agent.model.select(route('flash'));
     await tick();
-    assert.equal(agent.model.current().reasoningEffort, opts.header?.origin ? undefined : 'max');
+    const excluded = ['side', 'rewind'].includes(opts.header?.origin);
+    assert.equal(agent.model.current().reasoningEffort, excluded ? undefined : 'max');
   }
 });
 
