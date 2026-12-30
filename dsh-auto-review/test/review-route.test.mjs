@@ -225,11 +225,29 @@ test('审查超时中止底层请求并发出 REVIEWER_TIMEOUT 结束块', async
 test('20 秒只等首字，正文或推理开始后可长时间停顿，直到审查结束', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const allow = '{"risk":"low","decision":"allow"}';
-  for (const first of [
-    { type: 'text-delta', index: 0, text: '{' },
-    { type: 'reasoning-delta', index: 0, text: '思考' },
-    { type: 'block-end', index: 0, block: { type: 'text', text: allow } },
-    { type: 'block-end', index: 0, block: { type: 'reasoning', text: '思考' } },
+  for (const { first, follow } of [
+    {
+      first: { type: 'text-delta', index: 0, text: '{' },
+      follow: { type: 'text-delta', index: 0, text: allow.slice(1) },
+    },
+    {
+      first: { type: 'reasoning-delta', index: 0, text: '思考' },
+      follow: { type: 'text-delta', index: 1, text: allow },
+    },
+    { first: { type: 'block-end', index: 0, block: { type: 'text', text: allow } } },
+    {
+      first: { type: 'block-end', index: 0, block: { type: 'reasoning', text: '思考' } },
+      follow: { type: 'text-delta', index: 1, text: allow },
+    },
+    // reasoning_opaque / reasoning_details 只产生开块，没有可见推理增量。
+    {
+      first: { type: 'block-start', index: 0, blockType: 'reasoning' },
+      follow: { type: 'text-delta', index: 1, text: allow },
+    },
+    {
+      first: { type: 'block-start', index: 0, blockType: 'text' },
+      follow: { type: 'text-delta', index: 0, text: allow },
+    },
   ]) {
     const signals = [];
     const records = [];
@@ -239,11 +257,7 @@ test('20 秒只等首字，正文或推理开始后可长时间停顿，直到�
         t.mock.timers.tick(1800);
         yield first;
         t.mock.timers.tick(60_000);
-        if (first.type === 'text-delta') {
-          yield { type: 'text-delta', index: 0, text: allow.slice(1) };
-        } else if (first.type === 'reasoning-delta' || first.block.type === 'reasoning') {
-          yield { type: 'text-delta', index: 1, text: allow };
-        }
+        if (follow) yield follow;
         yield { type: 'finish', reason: { kind: 'stop' } };
       },
       onRecord: (record) => records.push(record),
@@ -324,7 +338,7 @@ test('推理块之后的明确拒绝按最终文本判定，不重试', async ()
   assert.equal(records[0].reason, '需授权');
 });
 
-test('用量、开块和空内容不算首字，重试独立计时且只返回最后一轮', { timeout: 1000 }, async () => {
+test('用量和空增量不算首字，重试独立计时且只返回最后一轮', { timeout: 1000 }, async () => {
   for (const recover of [true, false]) {
     const signals = [];
     const records = [];
@@ -336,7 +350,6 @@ test('用量、开块和空内容不算首字，重试独立计时且只返回�
           yield* decisionChunks('{"risk":"medium","decision":"allow"}');
         } else {
           yield { type: 'usage', usage: {} };
-          yield { type: 'block-start', index: 0, blockType: 'reasoning' };
           yield { type: 'reasoning-delta', index: 0, text: '' };
           yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: '' } };
           yield { type: 'text-delta', index: 1, text: '' };

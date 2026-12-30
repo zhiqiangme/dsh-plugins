@@ -187,7 +187,12 @@ export function reviewTimeoutMessage(timeoutMs) {
 }
 
 function hasReviewOutput(chunk) {
-  // 部分适配器只在 block-end 提供完整内容。开块、用量和空增量都不能解除首字超时。
+  // pi-ai 只在收到非空内容或加密推理元数据后打开正文/推理块；
+  // reasoning_opaque / reasoning_details 可能没有可见增量，开块本身就是输出开始的信号。
+  if (chunk?.type === 'block-start') {
+    return chunk.blockType === 'text' || chunk.blockType === 'reasoning';
+  }
+  // 部分适配器只在 block-end 提供完整内容。用量和空增量不能解除首字超时。
   if (chunk?.type === 'text-delta' || chunk?.type === 'reasoning-delta') {
     return typeof chunk.text === 'string' && chunk.text.length > 0;
   }
